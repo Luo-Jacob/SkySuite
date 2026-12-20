@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.skyblockplus"
-version = "1.2.0-26.3"
+version = "2.0.0"
 
 java {
     toolchain {

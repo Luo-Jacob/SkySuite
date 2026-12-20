@@ -62,23 +62,37 @@ public class MissionManager {
         int prog = island.getMissionProgress().getOrDefault(def.id(), 0);
         if (prog < def.target()) return false;
 
+        if (!saveMission(island, def.id(), prog, true)) {
+            return false;
+        }
         island.getMissionClaimed().add(def.id());
-        saveMission(island, def.id(), prog, true);
-        plugin.getEconomyManager().depositCoins(player, def.rewardCoins());
-        plugin.getEconomyManager().addCrystals(player.getUniqueId(), def.rewardCrystals());
+        // Deposit team mission rewards into the shared island bank
+        island.setBankCoins(Math.round((island.getBankCoins() + def.rewardCoins()) * 100.0) / 100.0);
+        island.setBankCrystals(island.getBankCrystals() + def.rewardCrystals());
+        try (PreparedStatement ps = db.getConnection().prepareStatement(
+                "UPDATE islands SET bank_coins=?, bank_crystals=? WHERE id=?")) {
+            ps.setDouble(1, island.getBankCoins());
+            ps.setInt(2, island.getBankCrystals());
+            ps.setInt(3, island.getId());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to credit mission reward to island bank #" + island.getId() + ": " + e.getMessage());
+        }
         lang.sendMessage(player, "messages.mission-claimed", def.rewardCoins(), def.rewardCrystals());
         return true;
     }
 
-    private void saveMission(Island island, String missionId, int progress, boolean claimed) {
+    private boolean saveMission(Island island, String missionId, int progress, boolean claimed) {
         try (PreparedStatement ps = db.getConnection().prepareStatement(
                 "INSERT OR REPLACE INTO island_missions (island_id, mission_id, progress, claimed) VALUES (?, ?, ?, ?)")) {
             ps.setInt(1, island.getId());
             ps.setString(2, missionId);
             ps.setInt(3, progress);
             ps.setInt(4, claimed ? 1 : 0);
-            ps.executeUpdate();
-        } catch (SQLException ignored) {
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to save mission " + missionId + " for island " + island.getId() + ": " + e.getMessage());
+            return false;
         }
     }
 }

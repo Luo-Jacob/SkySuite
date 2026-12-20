@@ -80,8 +80,10 @@ public class DailyCheckinManager {
             ps.setString(1, today);
             ps.setInt(2, newStreak);
             ps.setString(3, player.getUniqueId().toString());
-            ps.executeUpdate();
-        } catch (SQLException ignored) {
+            if (ps.executeUpdate() <= 0) return false;
+        } catch (SQLException e) {
+            java.util.logging.Logger.getLogger("SkySuite").warning("Failed to persist daily checkin for " + player.getName() + ": " + e.getMessage());
+            return false;
         }
         economy.depositCoins(player, coins);
         economy.addCrystals(player.getUniqueId(), crystals);

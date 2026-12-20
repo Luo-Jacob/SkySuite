@@ -68,7 +68,27 @@ public class MarketManager {
         return mat == null ? 0.0 : sellPriceMap.getOrDefault(mat, 0.0);
     }
 
+    public int countSellable(Player player, Material mat) {
+        if (mat == null) return 0;
+        int total = 0;
+        for (ItemStack s : player.getInventory().getStorageContents()) {
+            if (s != null && s.getType() == mat && !s.hasItemMeta()) total += s.getAmount();
+        }
+        return total;
+    }
+
+    public MarketEntry getLiveEntry(Material mat) {
+        if (mat == null) return null;
+        for (MarketEntry e : items) {
+            if (e.material() == mat) return e;
+        }
+        return null;
+    }
+
     public SellResult sellInventoryContents(Inventory inv, double multiplier) {
+        if (!plugin.getConfigManager().isMarketEnabled()) {
+            return new SellResult(0, 0.0);
+        }
         int soldCount = 0;
         double total = 0.0;
         for (int i = 0; i < inv.getSize(); i++) {
@@ -90,7 +110,26 @@ public class MarketManager {
     }
 
     public boolean buy(Player player, MarketEntry entry, int amount) {
-        double cost = entry.buyPrice() * amount;
+        if (!plugin.getConfigManager().isMarketEnabled()) {
+            return false;
+        }
+        if (entry == null || amount <= 0 || amount > 64 || !Double.isFinite(entry.buyPrice()) || entry.buyPrice() <= 0) {
+            lang.sendMessage(player, "messages.invalid-number");
+            return false;
+        }
+        MarketEntry live = getLiveEntry(entry.material());
+        if (live == null || Double.compare(live.buyPrice(), entry.buyPrice()) != 0) {
+            if (plugin.getGuiManager() != null) {
+                plugin.getGuiManager().openMarket(player, 0);
+            }
+            return false;
+        }
+        entry = live;
+        double cost = Math.round(entry.buyPrice() * amount * 100.0) / 100.0;
+        if (!Double.isFinite(cost) || cost <= 0) {
+            lang.sendMessage(player, "messages.invalid-number");
+            return false;
+        }
         if (!economy.withdrawCoins(player, cost)) {
             lang.sendMessage(player, "messages.not-enough-coins", cost);
             return false;
@@ -104,21 +143,56 @@ public class MarketManager {
     }
 
     public boolean sell(Player player, MarketEntry entry, boolean all) {
-        int count = 0;
-        for (ItemStack stack : player.getInventory().getContents()) {
-            if (stack != null && stack.getType() == entry.material() && !stack.hasItemMeta()) {
-                count += stack.getAmount();
-            }
+        if (!plugin.getConfigManager().isMarketEnabled()) {
+            return false;
         }
-        if (count <= 0) {
+        if (entry == null || !Double.isFinite(entry.sellPrice()) || entry.sellPrice() <= 0) {
             lang.sendMessage(player, "messages.market-no-items");
             return false;
         }
-        int toSell = all ? count : 1;
-        player.getInventory().removeItem(new ItemStack(entry.material(), toSell));
-        double earned = Math.round(entry.sellPrice() * toSell * 100.0) / 100.0;
-        economy.depositCoins(player, earned);
-        lang.sendMessage(player, "messages.market-sold", entry.getName(lang.resolveLanguage(player)), toSell, earned);
+        MarketEntry live = getLiveEntry(entry.material());
+        if (live == null || Double.compare(live.sellPrice(), entry.sellPrice()) != 0) {
+            if (plugin.getGuiManager() != null) {
+                plugin.getGuiManager().openMarket(player, 0);
+            }
+            return false;
+        }
+        entry = live;
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        int available = 0;
+        for (ItemStack stack : storage) {
+            if (stack != null && stack.getType() == entry.material() && !stack.hasItemMeta()) {
+                available += stack.getAmount();
+            }
+        }
+        if (available <= 0) {
+            lang.sendMessage(player, "messages.market-no-items");
+            return false;
+        }
+        int remainingToRemove = all ? available : 1;
+        int removed = 0;
+        for (int i = 0; i < storage.length && remainingToRemove > 0; i++) {
+            ItemStack stack = storage[i];
+            if (stack == null || stack.getType() != entry.material() || stack.hasItemMeta()) continue;
+            int take = Math.min(stack.getAmount(), remainingToRemove);
+            if (take >= stack.getAmount()) {
+                storage[i] = null;
+            } else {
+                stack.setAmount(stack.getAmount() - take);
+            }
+            removed += take;
+            remainingToRemove -= take;
+        }
+        if (removed <= 0) {
+            lang.sendMessage(player, "messages.market-no-items");
+            return false;
+        }
+        player.getInventory().setStorageContents(storage);
+        double earned = Math.round(entry.sellPrice() * removed * 100.0) / 100.0;
+        if (earned > 0 && Double.isFinite(earned)) {
+            economy.depositCoins(player, earned);
+        }
+        lang.sendMessage(player, "messages.market-sold", entry.getName(lang.resolveLanguage(player)), removed, earned);
         return true;
     }
 }

@@ -85,6 +85,9 @@ public class IslandChestManager implements Listener {
     public void onClose(InventoryCloseEvent event) {
         if (event.getInventory().getHolder() instanceof ChestHolder holder) {
             saveInventory(holder.getIslandId(), event.getInventory());
+            if (event.getInventory().getViewers().size() <= 1) {
+                openChests.remove(holder.getIslandId());
+            }
         }
     }
 

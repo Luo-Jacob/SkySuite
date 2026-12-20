@@ -1,4 +1,4 @@
-# SkySuite (v1.2)
+# SkySuite (v2.0)
 > 原名 / Formerly: **SkyBlock+ (SkyBlockPlus)** — 升级为 SkySuite，自动迁移旧版 `plugins/SkyBlockPlus/` 数据目录，完全兼容既有指令、权限与存档。
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -61,7 +61,7 @@ An all-in-one SkyBlock plugin for **Paper 26.3 (Java 25)** combining SkyBlock Is
 ## 安装与构建 / Installation & Build
 
 ### 直接使用 / Server Installation
-1. 前往 [Releases](https://github.com/Luo-Jacob/SkySuite/releases) 下载最新 `SkySuite-1.2.0-26.3.jar`。
+1. 前往 [Releases](https://github.com/Luo-Jacob/SkySuite/releases) 下载最新 `SkySuite-2.0.0.jar`。
 2. 放入 **Paper 26.3**（Java 25）服务端的 `plugins/` 目录。
 3. 启动服务端，按需编辑 `plugins/SkySuite/config.yml`（或使用游戏内 `/sb config` 实时调整）。旧版 `plugins/SkyBlockPlus/` 会自动迁移。
 4. 首次启动会自动在主世界预设构建主城与 PvP 竞技场并同步出生点；如需自定义位置，可使用 `/sb buildlobby` 与 `/sb buildpvp` 重新生成。
@@ -74,7 +74,7 @@ $env:JAVA_HOME = "C:\Path\To\jdk-25"
 .\gradlew.bat clean test build --no-daemon
 ```
 
-编译产物位于 `build/libs/SkySuite-1.2.0-26.3.jar`。
+编译产物位于 `build/libs/SkySuite-2.0.0.jar`。
 
 ---
 

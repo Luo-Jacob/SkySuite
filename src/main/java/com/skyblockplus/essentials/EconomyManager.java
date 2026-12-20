@@ -35,6 +35,7 @@ public class EconomyManager {
     }
 
     public void hookVault() {
+        vaultEconomy = null;
         if (!config.isPreferVault() || Bukkit.getPluginManager().getPlugin("Vault") == null) {
             return;
         }
@@ -42,6 +43,13 @@ public class EconomyManager {
         if (rsp != null) {
             vaultEconomy = rsp.getProvider();
             plugin.getLogger().info("Hooked into Vault Economy: " + vaultEconomy.getName());
+        }
+    }
+
+    public void evictPlayer(UUID uuid) {
+        if (uuid != null) {
+            coinCache.remove(uuid);
+            crystalCache.remove(uuid);
         }
     }
 
@@ -94,26 +102,35 @@ public class EconomyManager {
         return coinCache.computeIfAbsent(player.getUniqueId(), this::loadCoinsFromDb);
     }
 
+    public static boolean isValidAmount(double amount) {
+        return Double.isFinite(amount) && amount > 0.0;
+    }
+
     public boolean withdrawCoins(OfflinePlayer player, double amount) {
-        if (amount <= 0) return true;
+        if (!Double.isFinite(amount) || amount < 0) return false;
+        if (amount == 0) return true;
         if (vaultEconomy != null) {
             return vaultEconomy.withdrawPlayer(player, amount).transactionSuccess();
         }
         double bal = getCoins(player);
-        if (bal < amount) return false;
+        if (!Double.isFinite(bal) || bal < amount) return false;
         double next = Math.round((bal - amount) * 100.0) / 100.0;
+        if (!Double.isFinite(next) || next < 0) return false;
         coinCache.put(player.getUniqueId(), next);
         saveCoins(player.getUniqueId(), next);
         return true;
     }
 
     public void depositCoins(OfflinePlayer player, double amount) {
-        if (amount <= 0) return;
+        if (!isValidAmount(amount)) return;
         if (vaultEconomy != null) {
             vaultEconomy.depositPlayer(player, amount);
             return;
         }
-        double next = Math.round((getCoins(player) + amount) * 100.0) / 100.0;
+        double bal = getCoins(player);
+        if (!Double.isFinite(bal) || bal < 0) bal = 0.0;
+        double next = Math.round((bal + amount) * 100.0) / 100.0;
+        if (!Double.isFinite(next)) return;
         coinCache.put(player.getUniqueId(), next);
         saveCoins(player.getUniqueId(), next);
     }
@@ -140,6 +157,7 @@ public class EconomyManager {
     }
 
     public void setCoins(OfflinePlayer player, double amount) {
+        if (!Double.isFinite(amount)) return;
         double safe = Math.max(0.0, Math.round(amount * 100.0) / 100.0);
         if (vaultEconomy != null) {
             double cur = vaultEconomy.getBalance(player);
@@ -158,7 +176,9 @@ public class EconomyManager {
     }
 
     public boolean payPlayer(Player sender, Player target, double rawAmount) {
-        if (rawAmount < config.getPayMinAmount()) {
+        if (sender.getUniqueId().equals(target.getUniqueId())
+                || !Double.isFinite(rawAmount)
+                || rawAmount < config.getPayMinAmount()) {
             lang.sendMessage(sender, "messages.invalid-number");
             return false;
         }

@@ -7,7 +7,7 @@ import com.skyblockplus.lang.LangManager;
 import com.skyblockplus.storage.DatabaseManager;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
-import org.bukkit.GameRule;
+import org.bukkit.GameRules;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
@@ -123,9 +123,9 @@ public class LobbyManager implements Listener {
         if (w != null && !"world".equalsIgnoreCase(w.getName())) {
             w.setDifficulty(Difficulty.NORMAL);
             w.setPVP(false);
-            w.setGameRule(GameRule.DO_MOB_SPAWNING, false);
-            w.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
-            w.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
+            w.setGameRule(GameRules.SPAWN_MOBS, false);
+            w.setGameRule(GameRules.ADVANCE_WEATHER, false);
+            w.setGameRule(GameRules.ADVANCE_TIME, false);
             w.setTime(6000L);
         }
         return w;

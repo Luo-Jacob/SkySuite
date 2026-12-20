@@ -301,10 +301,14 @@ public class IslandManager {
                 .toList();
     }
 
+    public static final Comparator<Island> TOP_COMPARATOR =
+            Comparator.comparingInt(Island::getLevel)
+                    .thenComparingDouble(Island::getWorth)
+                    .reversed();
+
     public List<Island> getTopIslands() {
         return islandsById.values().stream()
-                .sorted(Comparator.comparingInt(Island::getLevel).reversed()
-                        .thenComparingDouble(Island::getWorth).reversed())
+                .sorted(TOP_COMPARATOR)
                 .toList();
     }
 
@@ -402,6 +406,23 @@ public class IslandManager {
         return island;
     }
 
+    public boolean canEnterIsland(Player player, Island island) {
+        if (island == null || player.hasPermission("skyblockplus.admin")) {
+            return true;
+        }
+        if (island.isBanned(player.getUniqueId())) {
+            lang.sendMessage(player, "messages.island-player-banned");
+            return false;
+        }
+        if (!island.isMember(player.getUniqueId())
+                && !island.getCoops().containsKey(player.getUniqueId())
+                && island.getSetting(IslandFlag.LOCKED)) {
+            lang.sendMessage(player, "messages.island-locked");
+            return false;
+        }
+        return true;
+    }
+
     public boolean teleportHome(Player player, Island island) {
         if (island == null) {
             lang.sendMessage(player, "messages.island-none");
@@ -426,7 +447,7 @@ public class IslandManager {
         if (plugin.getUtilityManager() != null) {
             plugin.getUtilityManager().recordBackLocation(player);
         }
-        player.teleport(home);
+        if (!player.teleport(home)) return false;
         syncPlayerWorldBorder(player, island);
         updateFlightForPlayer(player, island);
         return true;
@@ -462,7 +483,7 @@ public class IslandManager {
             plugin.getUtilityManager().recordBackLocation(player);
         }
         Location target = new Location(nether, island.getCenterX() + 0.5, config.getSpawnY() + 1.1, island.getCenterZ() + 0.5);
-        player.teleport(target);
+        if (!player.teleport(target)) return false;
         syncPlayerWorldBorder(player, island);
         updateFlightForPlayer(player, island);
         lang.sendMessage(player, "messages.nether-teleported");
@@ -488,7 +509,7 @@ public class IslandManager {
             plugin.getUtilityManager().recordBackLocation(player);
         }
         Location target = new Location(end, island.getCenterX() + 0.5, config.getSpawnY() + 1.1, island.getCenterZ() + 0.5);
-        player.teleport(target);
+        if (!player.teleport(target)) return false;
         syncPlayerWorldBorder(player, island);
         updateFlightForPlayer(player, island);
         return true;
@@ -1022,10 +1043,25 @@ public class IslandManager {
             player.setWorldBorder(null);
             return;
         }
+        String color = island.getBorderColor() == null ? "BLUE" : island.getBorderColor().toUpperCase();
+        if ("OFF".equals(color)) {
+            player.setWorldBorder(null);
+            return;
+        }
         WorldBorder wb = Bukkit.createWorldBorder();
         wb.setCenter(island.getCenterX() + 0.5, island.getCenterZ() + 0.5);
-        int diameter = island.getRadius(config.getBaseRadius()) * 2;
-        wb.setSize(diameter);
+        double diameter = island.getRadius(config.getBaseRadius()) * 2.0 + 1.0;
+        switch (color) {
+            case "RED" -> {
+                wb.setSize(diameter + 0.01);
+                wb.changeSize(diameter, 60_000_000L);
+            }
+            case "GREEN" -> {
+                wb.setSize(Math.max(1.0, diameter - 0.01));
+                wb.changeSize(diameter, 60_000_000L);
+            }
+            default -> wb.setSize(diameter);
+        }
         wb.setWarningDistance(5);
         player.setWorldBorder(wb);
     }
@@ -1038,7 +1074,12 @@ public class IslandManager {
             boolean allow = island.getSetting(IslandFlag.FLY_ALLOWED) || island.isBoosterActive("FLY");
             if (allow && player.hasPermission("skyblockplus.fly")) {
                 player.setAllowFlight(true);
+                return;
             }
+        }
+        if (!player.hasPermission("skyblockplus.admin")) {
+            player.setFlying(false);
+            player.setAllowFlight(false);
         }
     }
 
@@ -1068,35 +1109,91 @@ public class IslandManager {
         lang.sendMessage(actor, "messages.island-biome-changed", lang.format(actor, option.langKey()));
     }
 
+    private final Map<Integer, Long> recalcCooldowns = new ConcurrentHashMap<>();
+    private final Set<Integer> recalcInFlight = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> dirtyOneBlockIslands = ConcurrentHashMap.newKeySet();
+
     public void recalculateLevel(Player actor, Island island) {
+        if (!recalcInFlight.add(island.getId())) {
+            if (actor != null) actor.sendMessage(lang.component("&eIsland level recalculation already in progress."));
+            return;
+        }
+        if (actor != null && !actor.hasPermission("skyblockplus.admin")) {
+            long now = System.currentTimeMillis();
+            long last = recalcCooldowns.getOrDefault(island.getId(), 0L);
+            if (now - last < 60_000L) {
+                recalcInFlight.remove(island.getId());
+                long rem = Math.max(1L, (60_000L - (now - last)) / 1000L);
+                actor.sendMessage(lang.component(actor, "&ePlease wait " + rem + "s before recalculating island level again."));
+                return;
+            }
+            recalcCooldowns.put(island.getId(), now);
+        }
         World ow = Bukkit.getWorld(config.getOverworldName());
-        if (ow == null) return;
+        if (ow == null) {
+            recalcInFlight.remove(island.getId());
+            return;
+        }
         int r = Math.min(island.getRadius(config.getBaseRadius()), 48);
-        double totalWorth = 0.0;
+        int minX = island.getCenterX() - r;
+        int maxX = island.getCenterX() + r;
+        int minZ = island.getCenterZ() - r;
+        int maxZ = island.getCenterZ() + r;
         int minY = Math.max(ow.getMinHeight(), config.getSpawnY() - 32);
-        int maxY = Math.min(ow.getMaxHeight(), config.getSpawnY() + 64);
-        for (int x = island.getCenterX() - r; x <= island.getCenterX() + r; x++) {
-            for (int z = island.getCenterZ() - r; z <= island.getCenterZ() + r; z++) {
-                if (!ow.isChunkLoaded(x >> 4, z >> 4)) continue;
-                for (int y = minY; y <= maxY; y++) {
-                    Material type = ow.getBlockAt(x, y, z).getType();
-                    if (!type.isAir()) {
-                        totalWorth += IslandWorthRegistry.getWorth(type);
+        int maxY = Math.min(ow.getMaxHeight() - 1, config.getSpawnY() + 64);
+
+        // Capture lightweight ChunkSnapshots on the main thread
+        List<org.bukkit.ChunkSnapshot> snapshots = new ArrayList<>();
+        for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {
+            for (int cz = minZ >> 4; cz <= maxZ >> 4; cz++) {
+                if (!ow.isChunkLoaded(cx, cz)) continue;
+                snapshots.add(ow.getChunkAt(cx, cz).getChunkSnapshot(false, false, false));
+            }
+        }
+
+        // Compute total worth asynchronously off the main thread
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            double totalWorth = 0.0;
+            for (org.bukkit.ChunkSnapshot snap : snapshots) {
+                int cx = snap.getX();
+                int cz = snap.getZ();
+                int xStart = Math.max(minX, cx << 4) - (cx << 4);
+                int xEnd = Math.min(maxX, (cx << 4) + 15) - (cx << 4);
+                int zStart = Math.max(minZ, cz << 4) - (cz << 4);
+                int zEnd = Math.min(maxZ, (cz << 4) + 15) - (cz << 4);
+                for (int lx = xStart; lx <= xEnd; lx++) {
+                    for (int lz = zStart; lz <= zEnd; lz++) {
+                        for (int y = minY; y <= maxY; y++) {
+                            Material type = snap.getBlockType(lx, y, lz);
+                            if (!type.isAir()) {
+                                totalWorth += IslandWorthRegistry.getWorth(type);
+                            }
+                        }
                     }
                 }
             }
-        }
-        double rounded = Math.round(totalWorth * 10.0) / 10.0;
-        int blockLevel = IslandWorthRegistry.calculateLevel(rounded);
-        island.setWorth(rounded);
-        island.setBlockLevel(blockLevel);
-        persistLevels(island);
-        if (plugin.getMissionManager() != null) {
-            plugin.getMissionManager().setProgress(island, "ISLAND_LEVEL_10", island.getLevel());
-        }
-        if (actor != null) {
-            lang.sendMessage(actor, "messages.island-recalc", island.getLevel(), rounded);
-        }
+            double rounded = Math.round(totalWorth * 10.0) / 10.0;
+            int blockLevel = IslandWorthRegistry.calculateLevel(rounded);
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                recalcInFlight.remove(island.getId());
+                island.setWorth(rounded);
+                island.setBlockLevel(blockLevel);
+                persistLevels(island);
+                int lvl = island.getLevel();
+                if (plugin.getMissionManager() != null) {
+                    plugin.getMissionManager().setProgress(island, "ISLAND_LEVEL_10", lvl);
+                }
+                if (actor != null && actor.isOnline()) {
+                    if (plugin.getAchievementManager() != null) {
+                        if (lvl >= 10) plugin.getAchievementManager().unlock(actor, "ISLAND_LV10");
+                        if (lvl >= 50) plugin.getAchievementManager().unlock(actor, "ISLAND_LV50");
+                        if (lvl >= 100) plugin.getAchievementManager().unlock(actor, "ISLAND_LV100");
+                        if (lvl >= 200) plugin.getAchievementManager().unlock(actor, "ISLAND_LV200");
+                    }
+                    lang.sendMessage(actor, "messages.island-recalc", lvl, rounded);
+                }
+            });
+        });
     }
 
     private void persistLevels(Island island) {
@@ -1112,12 +1209,27 @@ public class IslandManager {
     }
 
     public void saveOneBlockCount(Island island) {
+        if (island != null) {
+            dirtyOneBlockIslands.add(island.getId());
+        }
+    }
+
+    public void flushDirtyOneBlockCounts() {
+        if (dirtyOneBlockIslands.isEmpty()) return;
+        List<Integer> batch = new ArrayList<>(dirtyOneBlockIslands);
         try (PreparedStatement ps = db.getConnection().prepareStatement(
                 "UPDATE islands SET oneblock_count=? WHERE id=?")) {
-            ps.setInt(1, island.getOneBlockCount());
-            ps.setInt(2, island.getId());
-            ps.executeUpdate();
-        } catch (SQLException ignored) {
+            for (Integer id : batch) {
+                Island isl = islandsById.get(id);
+                if (isl == null) continue;
+                ps.setInt(1, isl.getOneBlockCount());
+                ps.setInt(2, id);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+            dirtyOneBlockIslands.removeAll(batch);
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to flush dirty OneBlock counts (will retry): " + e.getMessage());
         }
     }
 

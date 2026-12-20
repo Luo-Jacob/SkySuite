@@ -197,6 +197,13 @@ public class TradeManager implements Listener {
         }
 
         if ((isA && isLeftOfferSlot(raw)) || (!isA && isRightOfferSlot(raw))) {
+            // Reject placing protected menu compass into trade slots
+            if (plugin.getGuiListener() != null
+                    && (plugin.getGuiListener().isMenuItem(event.getCursor())
+                    || plugin.getGuiListener().isMenuItem(event.getCurrentItem()))) {
+                event.setCancelled(true);
+                return;
+            }
             // Offer item changed -> reset both ready flags
             s.readyA = false;
             s.readyB = false;
@@ -238,9 +245,10 @@ public class TradeManager implements Listener {
     }
 
     private void adjustCoins(TradeSession s, Player p, boolean isA, double delta) {
+        if (!Double.isFinite(delta)) return;
         double cur = isA ? s.coinsA : s.coinsB;
-        double next = Math.max(0.0, cur + delta);
-        if (next > economy.getCoins(p)) {
+        double next = Math.max(0.0, Math.round((cur + delta) * 100.0) / 100.0);
+        if (!Double.isFinite(next) || next > economy.getCoins(p)) {
             lang.sendMessage(p, "messages.not-enough-coins", next);
             return;
         }
@@ -251,13 +259,28 @@ public class TradeManager implements Listener {
     }
 
     private void checkCompletion(TradeSession s, Player a, Player b) {
-        if (!s.readyA || !s.readyB) return;
-        if (economy.getCoins(a) < s.coinsA) {
+        if (!s.readyA || !s.readyB || s.finished) return;
+        if (!Double.isFinite(s.coinsA) || s.coinsA < 0 || economy.getCoins(a) < s.coinsA) {
             s.readyA = false;
             lang.sendMessage(a, "messages.not-enough-coins", s.coinsA);
             return;
         }
-        if (economy.getCoins(b) < s.coinsB) {
+        if (!Double.isFinite(s.coinsB) || s.coinsB < 0 || economy.getCoins(b) < s.coinsB) {
+            s.readyB = false;
+            lang.sendMessage(b, "messages.not-enough-coins", s.coinsB);
+            return;
+        }
+
+        // Withdraw both sides BEFORE depositing either side
+        boolean paidA = s.coinsA <= 0 || economy.withdrawCoins(a, s.coinsA);
+        if (!paidA) {
+            s.readyA = false;
+            lang.sendMessage(a, "messages.not-enough-coins", s.coinsA);
+            return;
+        }
+        boolean paidB = s.coinsB <= 0 || economy.withdrawCoins(b, s.coinsB);
+        if (!paidB) {
+            if (s.coinsA > 0) economy.depositCoins(a, s.coinsA);
             s.readyB = false;
             lang.sendMessage(b, "messages.not-enough-coins", s.coinsB);
             return;
@@ -267,15 +290,8 @@ public class TradeManager implements Listener {
         activeSessions.remove(s.playerA);
         activeSessions.remove(s.playerB);
 
-        // Transfer coins atomically
-        if (s.coinsA > 0) {
-            economy.withdrawCoins(a, s.coinsA);
-            economy.depositCoins(b, s.coinsA);
-        }
-        if (s.coinsB > 0) {
-            economy.withdrawCoins(b, s.coinsB);
-            economy.depositCoins(a, s.coinsB);
-        }
+        if (s.coinsA > 0) economy.depositCoins(b, s.coinsA);
+        if (s.coinsB > 0) economy.depositCoins(a, s.coinsB);
 
         // Transfer left offers -> B, right offers -> A
         Inventory inv = s.getInventory();

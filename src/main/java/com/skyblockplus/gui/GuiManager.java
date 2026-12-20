@@ -1,7 +1,6 @@
 package com.skyblockplus.gui;
 
 import com.skyblockplus.SkyBlockPlusPlugin;
-import com.skyblockplus.auth.QQBindManager;
 import com.skyblockplus.config.ConfigManager;
 import com.skyblockplus.enchants.CustomEnchant;
 import com.skyblockplus.essentials.*;
@@ -236,6 +235,12 @@ public class GuiManager {
                         equippedTitle, dim))
                 .build(), e -> openTitles(player));
 
+        gui.setItem(47, new ItemBuilder(Material.REPEATER)
+                .name(lang, LangManager.ZH_CN.equals(l) ? "&b个人偏好设置" : "&bPersonal Preferences")
+                .lore(lang, List.of(LangManager.ZH_CN.equals(l)
+                        ? "&7开关计分板、音效、广播与自动拾取" : "&7Toggle scoreboard, sounds, broadcasts & auto-pickup"))
+                .build(), e -> openPlayerPrefs(player));
+
         gui.fillSubtleBackground(lang, player);
         addBottomNav(gui, player, null, null, null, null);
         player.openInventory(gui.getInventory());
@@ -245,7 +250,7 @@ public class GuiManager {
     public void openTemplates(Player player, boolean regenMode) {
         GuiHolder gui = new GuiHolder(GuiType.TEMPLATES, lang.component(player, "templates.title"), 0, regenMode);
         gui.fillBorder(lang, player);
-        int[] slots = {19, 21, 23, 25};
+        int[] slots = {19, 20, 21, 23, 24, 25};
         IslandTemplate[] vals = IslandTemplate.values();
         for (int i = 0; i < vals.length && i < slots.length; i++) {
             IslandTemplate t = vals[i];
@@ -732,7 +737,7 @@ public class GuiManager {
                     .lore(lang, List.of(
                             "&7Level: &bLv." + isl.getLevel(),
                             "&7Worth: &e" + isl.getWorth(),
-                            "&7Rating: &e" + avg + " ★",
+                            "&7Rating: &e" + avg + "/5",
                             "&aLeft-Click: Visit  &eRight-Click: Rate"
                     )).build(), e -> {
                 if (e.isRightClick()) {
@@ -756,7 +761,7 @@ public class GuiManager {
         for (int s = 1; s <= 5; s++) {
             int stars = s;
             gui.setItem(19 + s, new ItemBuilder(Material.NETHER_STAR).amount(stars)
-                    .name(lang, "&e" + stars + " ★").build(), e -> {
+                    .name(lang, "&e" + stars + "/5").build(), e -> {
                 plugin.getWarpManager().rateIsland(player, target.getId(), stars);
                 openTopIslands(player, 0);
             });
@@ -821,9 +826,25 @@ public class GuiManager {
         gui.fillBorder(lang, player);
 
         Material[] r = item.recipe9();
+        Map<Material, Integer> neededMap = new EnumMap<>(Material.class);
+        for (Material m : r) {
+            if (m != null) neededMap.merge(m, 1, Integer::sum);
+        }
+        Map<Material, Integer> haveMap = new EnumMap<>(Material.class);
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack != null && !stack.getType().isAir() && !stack.hasItemMeta() && neededMap.containsKey(stack.getType())) {
+                haveMap.merge(stack.getType(), stack.getAmount(), Integer::sum);
+            }
+        }
+        boolean zh = LangManager.ZH_CN.equals(l);
         for (int i = 0; i < 9; i++) {
             if (r[i] != null) {
-                gui.setItem(RECIPE_GRID_SLOTS[i], new ItemStack(r[i]));
+                int need = neededMap.getOrDefault(r[i], 1);
+                int have = haveMap.getOrDefault(r[i], 0);
+                String statusColor = have >= need ? "&a" : "&c";
+                gui.setItem(RECIPE_GRID_SLOTS[i], new ItemBuilder(r[i])
+                        .lore(lang, List.of(statusColor + (zh ? ("拥有 " + have + " / 需要 " + need) : ("Have " + have + " / Need " + need))))
+                        .build());
             }
         }
         boolean unlocked = plugin.getTechManager().isUnlocked(player, item);
@@ -833,18 +854,27 @@ public class GuiManager {
                 .glow(unlocked)
                 .build());
 
-        if (!unlocked) {
+        if (!unlocked && item.researchXpLevels() > 0) {
             gui.setItem(33, new ItemBuilder(Material.EXPERIENCE_BOTTLE)
                     .name(lang, lang.format(player, "tech.locked", item.researchXpLevels()))
+                    .lore(lang, List.of(zh ? "&e点击立即解锁并准备合成" : "&eClick to unlock & craft"))
                     .glow(true).build(), e -> {
-                plugin.getTechManager().unlock(player, item);
-                openTechDetail(player, item);
+                if (plugin.getTechManager().unlock(player, item)) {
+                    openTechDetail(player, item);
+                }
             });
         } else {
             gui.setItem(33, new ItemBuilder(Material.CRAFTING_TABLE)
                     .name(lang, lang.format(player, "tech.craft-btn"))
                     .lore(lang, List.of(lang.format(player, "tech.recipe-hint")))
-                    .build(), e -> plugin.getTechManager().craftItem(player, item));
+                    .glow(true)
+                    .build(), e -> {
+                if (!unlocked) {
+                    plugin.getTechManager().unlock(player, item);
+                }
+                plugin.getTechManager().craftItem(player, item);
+                openTechDetail(player, item);
+            });
         }
         addBottomNav(gui, player, () -> openTechCategory(player, item.category(), 0), null, null, null);
         player.openInventory(gui.getInventory());
@@ -869,7 +899,21 @@ public class GuiManager {
                 if (e.isLeftClick()) {
                     plugin.getMarketManager().buy(player, entry, e.isShiftClick() ? 16 : 1);
                 } else if (e.isRightClick()) {
-                    plugin.getMarketManager().sell(player, entry, e.isShiftClick());
+                    if (e.isShiftClick()) {
+                        int qty = plugin.getMarketManager().countSellable(player, entry.material());
+                        if (qty <= 0) {
+                            lang.sendMessage(player, "messages.market-no-items");
+                            return;
+                        }
+                        double est = Math.round(qty * entry.sellPrice() * 100.0) / 100.0;
+                        openConfirm(player, () -> {
+                            plugin.getMarketManager().sell(player, entry, true);
+                            openMarket(player, page);
+                        }, () -> openMarket(player, page));
+                        player.sendMessage(lang.component("&e[Market] Confirm bulk sell: &f" + qty + "x " + entry.getName(l) + " &efor &6" + est + " coins"));
+                    } else {
+                        plugin.getMarketManager().sell(player, entry, false);
+                    }
                 }
             });
         }
@@ -880,10 +924,22 @@ public class GuiManager {
         player.openInventory(gui.getInventory());
     }
 
+    private final Map<UUID, Integer> auctionSortMode = new java.util.concurrent.ConcurrentHashMap<>();
+
     // 18. AUCTION HOUSE
     public void openAuction(Player player, int page) {
         GuiHolder gui = new GuiHolder(GuiType.AUCTION, lang.component(player, "auction.title"), page, null);
         gui.fillBorder(lang, player);
+
+        int sort = auctionSortMode.getOrDefault(player.getUniqueId(), 0);
+        String sortLabel = sort == 0 ? "Newest" : (sort == 1 ? "Lowest Price" : "Highest Price");
+        gui.setItem(4, new ItemBuilder(Material.HOPPER)
+                .name(lang, "&eSort: &f" + sortLabel)
+                .lore(lang, List.of("&7Click to cycle sort order"))
+                .build(), e -> {
+            auctionSortMode.put(player.getUniqueId(), (sort + 1) % 3);
+            openAuction(player, 0);
+        });
 
         gui.setItem(3, new ItemBuilder(Material.EMERALD)
                 .name(lang, lang.format(player, "auction.list-hand"))
@@ -910,7 +966,12 @@ public class GuiManager {
                 .glow(!claims.isEmpty())
                 .build(), e -> openAuctionClaims(player, 0));
 
-        List<AuctionManager.AuctionListing> listings = plugin.getAuctionManager().getActiveListings();
+        List<AuctionManager.AuctionListing> listings = new ArrayList<>(plugin.getAuctionManager().getActiveListings());
+        if (sort == 1) {
+            listings.sort(Comparator.comparingDouble(a -> a.buyNow() > 0 ? a.buyNow() : a.currentBid()));
+        } else if (sort == 2) {
+            listings.sort(Comparator.comparingDouble((AuctionManager.AuctionListing a) -> a.buyNow() > 0 ? a.buyNow() : a.currentBid()).reversed());
+        }
         int perPage = GuiHolder.CONTENT_SLOTS.length;
         int totalPages = Math.max(1, (int) Math.ceil(listings.size() / (double) perPage));
         int start = page * perPage;
@@ -1131,9 +1192,86 @@ public class GuiManager {
             gui.setItem(slots[i], new ItemBuilder(t.getIcon())
                     .name(lang, lang.format(player, "extra.crate-" + t.name()))
                     .lore(lang, lang.formatList(player, "extra.crate-lore", coinCost, crystalCost))
+                    .addLore(lang, LangManager.ZH_CN.equals(lang.resolveLanguage(player))
+                            ? "&eShift+左键 查看奖池与概率" : "&eShift+Left-Click: Preview odds")
                     .glow(t == CrateType.EPIC)
-                    .build(), e -> plugin.getCrateManager().openCrateRoll(player, t, e.isRightClick()));
+                    .build(), e -> {
+                if (e.isShiftClick() && e.isLeftClick()) {
+                    openCratePreview(player, t, 0);
+                } else if (!e.isShiftClick() && e.isLeftClick()) {
+                    plugin.getCrateManager().openCrateRoll(player, t, false);
+                } else if (!e.isShiftClick() && e.isRightClick()) {
+                    plugin.getCrateManager().openCrateRoll(player, t, true);
+                }
+            });
         }
+        gui.fillSubtleBackground(lang, player);
+        addBottomNav(gui, player, () -> openHub(player), null, null, null);
+        player.openInventory(gui.getInventory());
+    }
+
+    public void openCratePreview(Player player, CrateType type, int page) {
+        String l = lang.resolveLanguage(player);
+        GuiHolder gui = new GuiHolder(GuiType.CRATE_PREVIEW,
+                lang.component("&8" + lang.format(player, "extra.crate-" + type.name()) + " Odds"), page, type);
+        gui.fillBorder(lang, player);
+        List<com.skyblockplus.lobby.CrateManager.CrateReward> pool = plugin.getCrateManager().getRewards(type);
+        int totalWeight = Math.max(1, pool.stream().mapToInt(com.skyblockplus.lobby.CrateManager.CrateReward::weight).sum());
+        int perPage = GuiHolder.CONTENT_SLOTS.length;
+        int totalPages = Math.max(1, (int) Math.ceil(pool.size() / (double) perPage));
+        int start = page * perPage;
+        for (int i = 0; i < perPage && start + i < pool.size(); i++) {
+            var r = pool.get(start + i);
+            double pct = r.weight() * 100.0 / totalWeight;
+            gui.setItem(GuiHolder.CONTENT_SLOTS[i], new ItemBuilder(r.icon())
+                    .name(lang, r.getName(l))
+                    .lore(lang, List.of(String.format("&eChance: &f%.2f%%", pct)))
+                    .build());
+        }
+        addBottomNav(gui, player, () -> openCrates(player),
+                page > 0 ? () -> openCratePreview(player, type, page - 1) : null,
+                page + 1 < totalPages ? () -> openCratePreview(player, type, page + 1) : null,
+                lang.format(player, "gui.page-info", page + 1, totalPages));
+        player.openInventory(gui.getInventory());
+    }
+
+    public void openPlayerPrefs(Player player) {
+        boolean zh = LangManager.ZH_CN.equals(lang.resolveLanguage(player));
+        GuiHolder gui = new GuiHolder(GuiType.PLAYER_PREFS,
+                lang.component(zh ? "&8个人偏好设置" : "&8Personal Preferences"), 0, null);
+        gui.fillBorder(lang, player);
+        var prefs = plugin.getPlayerPrefsManager().get(player.getUniqueId());
+
+        gui.setItem(20, new ItemBuilder(prefs.showScoreboard ? Material.LIME_DYE : Material.GRAY_DYE)
+                .name(lang, zh ? "&f计分板显示: " + (prefs.showScoreboard ? "&a开" : "&c关") : "&fScoreboard: " + (prefs.showScoreboard ? "&aON" : "&cOFF"))
+                .build(), e -> {
+            prefs.showScoreboard = !prefs.showScoreboard;
+            plugin.getPlayerPrefsManager().save(player.getUniqueId(), prefs);
+            plugin.getScoreboardManager().updatePlayer(player);
+            openPlayerPrefs(player);
+        });
+        gui.setItem(21, new ItemBuilder(prefs.playSounds ? Material.LIME_DYE : Material.GRAY_DYE)
+                .name(lang, zh ? "&fGUI 音效: " + (prefs.playSounds ? "&a开" : "&c关") : "&fGUI Sounds: " + (prefs.playSounds ? "&aON" : "&cOFF"))
+                .build(), e -> {
+            prefs.playSounds = !prefs.playSounds;
+            plugin.getPlayerPrefsManager().save(player.getUniqueId(), prefs);
+            openPlayerPrefs(player);
+        });
+        gui.setItem(23, new ItemBuilder(prefs.showBroadcasts ? Material.LIME_DYE : Material.GRAY_DYE)
+                .name(lang, zh ? "&f全服广播/红包: " + (prefs.showBroadcasts ? "&a开" : "&c关") : "&fBroadcasts/Packets: " + (prefs.showBroadcasts ? "&aON" : "&cOFF"))
+                .build(), e -> {
+            prefs.showBroadcasts = !prefs.showBroadcasts;
+            plugin.getPlayerPrefsManager().save(player.getUniqueId(), prefs);
+            openPlayerPrefs(player);
+        });
+        gui.setItem(24, new ItemBuilder(prefs.autoPickup ? Material.LIME_DYE : Material.GRAY_DYE)
+                .name(lang, zh ? "&f挖矿自动拾取: " + (prefs.autoPickup ? "&a开" : "&c关") : "&fAuto-Pickup: " + (prefs.autoPickup ? "&aON" : "&cOFF"))
+                .build(), e -> {
+            prefs.autoPickup = !prefs.autoPickup;
+            plugin.getPlayerPrefsManager().save(player.getUniqueId(), prefs);
+            openPlayerPrefs(player);
+        });
+
         gui.fillSubtleBackground(lang, player);
         addBottomNav(gui, player, () -> openHub(player), null, null, null);
         player.openInventory(gui.getInventory());
@@ -1194,6 +1332,39 @@ public class GuiManager {
             openTechMachineStatus(player, pm);
         });
 
+        // Live diagnostics row
+        boolean zh = LangManager.ZH_CN.equals(l);
+        org.bukkit.Location loc = pm.getPos().toLocation();
+        boolean hasChest = loc != null && plugin.getTechMachineManager().hasAdjacentContainer(loc.getBlock());
+        int nearbyGens = plugin.getTechMachineManager().countNearbyGenerators(pm.getPos());
+        gui.setItem(30, new ItemBuilder(hasChest ? Material.CHEST : Material.BARRIER)
+                .name(lang, hasChest
+                        ? (zh ? "&a容器连接正常" : "&aContainer Connected")
+                        : (zh ? "&c未检测到相邻箱子" : "&cNo Adjacent Container"))
+                .lore(lang, List.of(zh
+                        ? "&7在机器上下左右任意一格放箱子/漏斗即可"
+                        : "&7Place a Chest/Hopper adjacent (incl. below/above)"))
+                .build());
+        gui.setItem(32, new ItemBuilder(nearbyGens > 0 ? Material.DAYLIGHT_DETECTOR : Material.GRAY_DYE)
+                .name(lang, zh ? ("&b周边电源设备: &f" + nearbyGens) : ("&bNearby Power Nodes: &f" + nearbyGens))
+                .lore(lang, List.of(zh
+                        ? "&78格内放置太阳能/燃煤发电机即可直连供电"
+                        : "&7Place Solar/Coal Generator within 8 blocks"))
+                .build());
+        if ("COAL_GENERATOR".equals(def.id())) {
+            int fuel = plugin.getTechMachineManager().getFuelTicks(pm.getPos());
+            gui.setItem(31, new ItemBuilder(Material.COAL)
+                    .name(lang, zh ? ("&6剩余燃料周期: &f" + fuel) : ("&6Fuel Ticks Left: &f" + fuel))
+                    .lore(lang, List.of(zh ? "&7手持煤炭右键此发电机可直接加煤" : "&7Right-click with Coal to refuel"))
+                    .build());
+        }
+
+        gui.setItem(47, new ItemBuilder(Material.REPEATER)
+                .name(lang, LangManager.ZH_CN.equals(l) ? "&b个人偏好设置" : "&bPersonal Preferences")
+                .lore(lang, List.of(LangManager.ZH_CN.equals(l)
+                        ? "&7开关计分板、音效、广播与自动拾取" : "&7Toggle scoreboard, sounds, broadcasts & auto-pickup"))
+                .build(), e -> openPlayerPrefs(player));
+
         gui.fillSubtleBackground(lang, player);
         addBottomNav(gui, player, null, null, null, null);
         player.openInventory(gui.getInventory());
@@ -1211,9 +1382,6 @@ public class GuiManager {
             new ConfigOption("gui.give-menu-item", Material.COMPASS, "进服赠送菜单指南针", "Give Menu Compass", true, 0, 0, 1, false),
             new ConfigOption("auth.teleport-only-first-join", Material.CLOCK, "仅首次进服传回主城", "Lobby Teleport First Join Only", true, 0, 0, 1, false),
             new ConfigOption("auth.session-resume-seconds", Material.CLOCK, "同IP免密恢复(秒)", "Session Resume (s)", false, 60, 0, 86400, false),
-            new ConfigOption("qq-bind.enabled", Material.LIGHT_BLUE_DYE, "启用离线QQ验证", "QQ Bind Enabled", true, 0, 0, 1, false),
-            new ConfigOption("qq-bind.kick-on-join", Material.BARRIER, "未绑QQ进服踢出(关闭=主城等待)", "QQ Kick On Join", true, 0, 0, 1, false),
-            new ConfigOption("qq-bind.max-accounts-per-qq", Material.PLAYER_HEAD, "单QQ绑定账号上限", "Max Accounts Per QQ", false, 1, 1, 10, false),
             new ConfigOption("island.base-radius", Material.GRASS_BLOCK, "空岛初始半径", "Island Base Radius", false, 5, 16, 250, false),
             new ConfigOption("island.max-islands-per-player", Material.OAK_SAPLING, "单玩家最多拥有岛屿数", "Max Islands Per Player", false, 1, 1, 5, false),
             new ConfigOption("island.crystal-level-base-cost", Material.AMETHYST_SHARD, "水晶升级基础消耗", "Crystal Level Base Cost", false, 1, 1, 50, false),
@@ -1267,11 +1435,6 @@ public class GuiManager {
             lang.sendMessage(player, "messages.reload-done");
             openAdminConfig(player, page);
         });
-        gui.setItem(4, new ItemBuilder(Material.LIGHT_BLUE_DYE)
-                .name(lang, lang.format(player, "extra.qq-admin-btn"))
-                .lore(lang, lang.formatList(player, "extra.qq-admin-btn-lore"))
-                .glow(true)
-                .build(), e -> openQqBindManager(player, 0));
         gui.setItem(5, new ItemBuilder(Material.TNT)
                 .name(lang, lang.format(player, "extra.admin-reset-resource-btn"))
                 .build(), e -> openConfirm(player, () -> {
@@ -1295,20 +1458,21 @@ public class GuiManager {
         for (int i = 0; i < perPage && start + i < ADMIN_CONFIG_OPTIONS.size(); i++) {
             ConfigOption opt = ADMIN_CONFIG_OPTIONS.get(start + i);
             if (opt.toggle()) {
-                boolean val = config.raw().getBoolean(opt.path());
+                boolean val = config.getEffectiveBoolean(opt.path(), false);
                 String statusStr = lang.format(player, val ? "gui.status-on" : "gui.status-off");
                 gui.setItem(GuiHolder.CONTENT_SLOTS[i], new ItemBuilder(opt.icon())
                         .name(lang, "&e" + opt.label(l))
                         .lore(lang, lang.formatList(player, "extra.admin-toggle-lore", opt.path(), statusStr))
                         .glow(val)
                         .build(), e -> {
-                    boolean next = !config.raw().getBoolean(opt.path());
+                    boolean next = !config.getEffectiveBoolean(opt.path(), false);
                     config.setAndSave(opt.path(), next);
+                    plugin.getDatabaseManager().logAdminAudit(player.getName(), "CONFIG", opt.path(), String.valueOf(next));
                     lang.sendMessage(player, "messages.config-updated", opt.path(), next);
                     openAdminConfig(player, page);
                 });
             } else {
-                double current = config.raw().getDouble(opt.path());
+                double current = config.getEffectiveDouble(opt.path(), opt.min());
                 String valStr = opt.decimal() ? String.format("%.2f", current) : String.valueOf((long) Math.round(current));
                 String stepStr = opt.decimal() ? String.format("%.2f", opt.step()) : String.valueOf((long) opt.step());
                 String bigStepStr = opt.decimal() ? String.format("%.2f", opt.step() * 10) : String.valueOf((long) (opt.step() * 10));
@@ -1316,15 +1480,18 @@ public class GuiManager {
                         .name(lang, "&b" + opt.label(l))
                         .lore(lang, lang.formatList(player, "extra.admin-number-lore", opt.path(), valStr, stepStr, bigStepStr))
                         .build(), e -> {
+                    double liveCur = config.getEffectiveDouble(opt.path(), opt.min());
                     double delta = opt.step() * (e.isShiftClick() ? 10 : 1) * (e.isRightClick() ? -1 : 1);
-                    double next = Math.max(opt.min(), Math.min(opt.max(), current + delta));
+                    double next = Math.max(opt.min(), Math.min(opt.max(), liveCur + delta));
                     if (opt.decimal()) {
                         next = Math.round(next * 100.0) / 100.0;
                         config.setAndSave(opt.path(), next);
+                        plugin.getDatabaseManager().logAdminAudit(player.getName(), "CONFIG", opt.path(), String.valueOf(next));
                         lang.sendMessage(player, "messages.config-updated", opt.path(), next);
                     } else {
                         long intVal = Math.round(next);
                         config.setAndSave(opt.path(), intVal);
+                        plugin.getDatabaseManager().logAdminAudit(player.getName(), "CONFIG", opt.path(), String.valueOf(intVal));
                         lang.sendMessage(player, "messages.config-updated", opt.path(), intVal);
                     }
                     openAdminConfig(player, page);
@@ -1397,91 +1564,6 @@ public class GuiManager {
         }
         gui.fillSubtleBackground(lang, player);
         addBottomNav(gui, player, () -> openHub(player), null, null, null);
-        player.openInventory(gui.getInventory());
-    }
-
-    // 31. QQ BINDING MANAGEMENT UI
-    public void openQqBindManager(Player player, int page) {
-        if (!player.hasPermission("skyblockplus.admin")) {
-            lang.sendMessage(player, "messages.no-permission");
-            return;
-        }
-        GuiHolder gui = new GuiHolder(GuiType.QQ_BIND_MANAGER, lang.component(player, "extra.qq-gui-title"), page, null);
-        gui.fillBorder(lang, player);
-
-        boolean enabled = config.isQqBindEnabled();
-        boolean bypassOps = config.isQqBypassOps();
-        List<QQBindManager.BindingRecord> bindings = plugin.getQqBindManager().listAllBindings();
-        List<QQBindManager.PendingCode> pending = plugin.getQqBindManager().listPendingCodes();
-
-        gui.setItem(2, new ItemBuilder(enabled ? Material.LIME_DYE : Material.GRAY_DYE)
-                .name(lang, lang.format(player, "extra.qq-toggle-enabled", lang.format(player, enabled ? "gui.status-on" : "gui.status-off")))
-                .glow(enabled)
-                .build(), e -> {
-            boolean next = !config.isQqBindEnabled();
-            config.setAndSave("qq-bind.enabled", next);
-            if (next) plugin.getOneBotWebhookServer().start();
-            else plugin.getOneBotWebhookServer().stop();
-            lang.sendMessage(player, "messages.config-updated", "qq-bind.enabled", next);
-            openQqBindManager(player, page);
-        });
-
-        gui.setItem(4, new ItemBuilder(Material.PAPER)
-                .name(lang, lang.format(player, "extra.qq-status-card"))
-                .lore(lang, lang.formatList(player, "extra.qq-status-lore",
-                        config.getQqHttpHost(), config.getQqHttpPort(), config.getQqHttpPath(),
-                        config.getQqGroupDisplay(), config.getMaxAccountsPerQq(),
-                        bindings.size(), pending.size()))
-                .build());
-
-        gui.setItem(6, new ItemBuilder(bypassOps ? Material.GOLDEN_HELMET : Material.IRON_HELMET)
-                .name(lang, lang.format(player, "extra.qq-toggle-bypass-ops", lang.format(player, bypassOps ? "gui.status-on" : "gui.status-off")))
-                .glow(bypassOps)
-                .build(), e -> {
-            boolean next = !config.isQqBypassOps();
-            config.setAndSave("qq-bind.bypass-ops", next);
-            lang.sendMessage(player, "messages.config-updated", "qq-bind.bypass-ops", next);
-            openQqBindManager(player, page);
-        });
-
-        int totalEntries = pending.size() + bindings.size();
-        int perPage = GuiHolder.CONTENT_SLOTS.length;
-        int totalPages = Math.max(1, (int) Math.ceil(totalEntries / (double) perPage));
-        int start = page * perPage;
-
-        for (int i = 0; i < perPage && start + i < totalEntries; i++) {
-            int idx = start + i;
-            if (idx < pending.size()) {
-                QQBindManager.PendingCode pc = pending.get(idx);
-                gui.setItem(GuiHolder.CONTENT_SLOTS[i], new ItemBuilder(Material.CLOCK)
-                        .name(lang, "&e[待验证] " + pc.playerName() + " &7(" + pc.code() + ")")
-                        .lore(lang, lang.formatList(player, "extra.qq-pending-lore", pc.code()))
-                        .build(), e -> {
-                    if (e.isShiftClick() && e.isRightClick()) {
-                        plugin.getQqBindManager().approvePending(pc);
-                        lang.sendMessage(player, "messages.qq-admin-bound", pc.playerName(), "ADMIN_APPROVED");
-                        openQqBindManager(player, page);
-                    }
-                });
-            } else {
-                QQBindManager.BindingRecord rec = bindings.get(idx - pending.size());
-                gui.setItem(GuiHolder.CONTENT_SLOTS[i], new ItemBuilder(Material.PLAYER_HEAD)
-                        .name(lang, "&a" + rec.playerName())
-                        .lore(lang, lang.formatList(player, "extra.qq-entry-lore", rec.qqNumber()))
-                        .build(), e -> {
-                    if (e.isShiftClick() && e.isRightClick()) {
-                        plugin.getQqBindManager().unbind(rec.playerUuid());
-                        lang.sendMessage(player, "messages.qq-admin-unbound", rec.playerName());
-                        openQqBindManager(player, page);
-                    }
-                });
-            }
-        }
-
-        addBottomNav(gui, player, () -> openAdminConfig(player, 0),
-                page > 0 ? () -> openQqBindManager(player, page - 1) : null,
-                page + 1 < totalPages ? () -> openQqBindManager(player, page + 1) : null,
-                lang.format(player, "gui.page-info", page + 1, totalPages));
         player.openInventory(gui.getInventory());
     }
 

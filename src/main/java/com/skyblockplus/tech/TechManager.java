@@ -149,15 +149,34 @@ public class TechManager {
             }
         }
         if (required.isEmpty()) return false;
+        ItemStack[] storage = player.getInventory().getStorageContents();
         for (Map.Entry<org.bukkit.Material, Integer> entry : required.entrySet()) {
-            if (!player.getInventory().contains(entry.getKey(), entry.getValue())) {
+            int have = 0;
+            for (ItemStack stack : storage) {
+                if (stack != null && stack.getType() == entry.getKey() && !stack.hasItemMeta()) {
+                    have += stack.getAmount();
+                }
+            }
+            if (have < entry.getValue()) {
                 lang.sendMessage(player, "messages.tech-missing-ingredients");
                 return false;
             }
         }
         for (Map.Entry<org.bukkit.Material, Integer> entry : required.entrySet()) {
-            player.getInventory().removeItem(new ItemStack(entry.getKey(), entry.getValue()));
+            int rem = entry.getValue();
+            for (int i = 0; i < storage.length && rem > 0; i++) {
+                ItemStack stack = storage[i];
+                if (stack == null || stack.getType() != entry.getKey() || stack.hasItemMeta()) continue;
+                int take = Math.min(stack.getAmount(), rem);
+                if (take >= stack.getAmount()) {
+                    storage[i] = null;
+                } else {
+                    stack.setAmount(stack.getAmount() - take);
+                }
+                rem -= take;
+            }
         }
+        player.getInventory().setStorageContents(storage);
         ItemStack result = createTechItem(item, lang.resolveLanguage(player), item.outputAmount());
         Map<Integer, ItemStack> overflow = player.getInventory().addItem(result);
         for (ItemStack drop : overflow.values()) {

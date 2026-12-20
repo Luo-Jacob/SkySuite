@@ -35,12 +35,12 @@ public class ResourceWorldManager implements Listener {
     }
 
     public void initAndSchedule() {
+        stop();
         if (!config.isResourceWorldEnabled()) return;
         ensureResourceWorld();
         if (getLastResetTime() == 0L) {
             saveLastResetTime(System.currentTimeMillis());
         }
-        stop();
         // Check every 30 minutes if weekly reset interval elapsed
         weeklyTask = Bukkit.getScheduler().runTaskTimer(plugin, this::checkWeeklyReset, 20L * 60, 20L * 60 * 30);
     }
@@ -141,7 +141,11 @@ public class ResourceWorldManager implements Listener {
                 plugin.getLobbyManager().teleportLobby(p);
             }
             File folder = rw.getWorldFolder();
-            Bukkit.unloadWorld(rw, false);
+            boolean unloaded = Bukkit.unloadWorld(rw, false);
+            if (!unloaded) {
+                plugin.getLogger().warning("Failed to unload resource world '" + name + "'; aborting reset to avoid corruption.");
+                return;
+            }
             deleteDirectory(folder);
         }
         ensureResourceWorld();

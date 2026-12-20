@@ -44,6 +44,9 @@ public class PerformanceManager implements Listener {
             }, warnOffset, intervalTicks);
         }
         clearTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            if (plugin.getAuthManager() != null) plugin.getAuthManager().cleanupExpired();
+            if (plugin.getPvpArenaManager() != null) plugin.getPvpArenaManager().cleanupExpired();
+            if (plugin.getIslandManager() != null) plugin.getIslandManager().flushDirtyOneBlockCounts();
             int removed = clearGroundDropsNow();
             if (removed > 0) {
                 for (Player p : Bukkit.getOnlinePlayers()) {
@@ -67,6 +70,7 @@ public class PerformanceManager implements Listener {
     public int clearGroundDropsNow() {
         int removed = 0;
         for (World w : Bukkit.getWorlds()) {
+            if (w.getPlayers().isEmpty()) continue;
             for (Item item : w.getEntitiesByClass(Item.class)) {
                 ItemStack stack = item.getItemStack();
                 if (isProtectedDrop(stack)) continue;

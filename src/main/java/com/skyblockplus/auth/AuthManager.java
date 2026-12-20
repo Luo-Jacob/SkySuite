@@ -34,12 +34,20 @@ public class AuthManager {
     private final Map<UUID, BukkitTask> timeoutTasks = new ConcurrentHashMap<>();
     private final Map<UUID, SessionRecord> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> failedAttempts = new ConcurrentHashMap<>();
+    private final Map<String, Long> lockoutUntil = new ConcurrentHashMap<>();
+    private final Set<UUID> inFlightAuth = ConcurrentHashMap.newKeySet();
 
     public AuthManager(SkyBlockPlusPlugin plugin, ConfigManager config, LangManager lang, DatabaseManager db) {
         this.plugin = plugin;
         this.config = config;
         this.lang = lang;
         this.db = db;
+    }
+
+    public void cleanupExpired() {
+        long now = System.currentTimeMillis();
+        sessions.entrySet().removeIf(e -> e.getValue().expiresAt() < now);
+        lockoutUntil.entrySet().removeIf(e -> e.getValue() < now);
     }
 
     public boolean isAuthenticated(Player player) {
@@ -142,25 +150,36 @@ public class AuthManager {
             return false;
         }
 
-        String salt = generateSalt();
-        String hash = hashPassword(password, salt);
-        try (PreparedStatement ps = db.getConnection().prepareStatement("""
-                INSERT INTO player_auth (uuid, player_name, password_hash, salt, registered_at)
-                VALUES (?, ?, ?, ?, ?)
-                """)) {
-            ps.setString(1, player.getUniqueId().toString());
-            ps.setString(2, player.getName());
-            ps.setString(3, hash);
-            ps.setString(4, salt);
-            ps.setLong(5, System.currentTimeMillis());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            return false;
-        }
-        loggedIn.add(player.getUniqueId());
-        cancelTimeout(player.getUniqueId());
-        lang.sendMessage(player, "messages.auth-registered");
-        onLoginSuccess(player);
+        UUID uuid = player.getUniqueId();
+        if (!inFlightAuth.add(uuid)) return false;
+        String name = player.getName();
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            String salt = generateSalt();
+            String hash = hashPassword(password, salt);
+            boolean ok = false;
+            try (PreparedStatement ps = db.getConnection().prepareStatement("""
+                    INSERT INTO player_auth (uuid, player_name, password_hash, salt, registered_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """)) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, name);
+                ps.setString(3, hash);
+                ps.setString(4, salt);
+                ps.setLong(5, System.currentTimeMillis());
+                ok = ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                plugin.getLogger().warning("Failed to register " + name + ": " + e.getMessage());
+            }
+            boolean registered = ok;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                inFlightAuth.remove(uuid);
+                if (!registered || !player.isOnline() || isAuthenticated(player)) return;
+                loggedIn.add(uuid);
+                cancelTimeout(uuid);
+                lang.sendMessage(player, "messages.auth-registered");
+                onLoginSuccess(player);
+            });
+        });
         return true;
     }
 
@@ -170,39 +189,68 @@ public class AuthManager {
             lang.sendMessage(player, "messages.auth-already-logged-in");
             return false;
         }
-        String storedHash = null;
-        String storedSalt = null;
-        try (PreparedStatement ps = db.getConnection().prepareStatement(
-                "SELECT password_hash, salt FROM player_auth WHERE uuid=?")) {
-            ps.setString(1, player.getUniqueId().toString());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    storedHash = rs.getString("password_hash");
-                    storedSalt = rs.getString("salt");
+        UUID uuid = player.getUniqueId();
+        String ip = player.getAddress() != null && player.getAddress().getAddress() != null
+                ? player.getAddress().getAddress().getHostAddress() : "";
+        String rateKey = uuid + ":" + ip;
+        Long locked = lockoutUntil.get(rateKey);
+        if (locked != null && locked > System.currentTimeMillis()) {
+            long rem = Math.max(1L, (locked - System.currentTimeMillis()) / 1000L);
+            player.sendMessage(lang.component("&cToo many failed attempts. Try again in " + rem + "s."));
+            return false;
+        }
+        if (!inFlightAuth.add(uuid)) return false;
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            String storedHash = null;
+            String storedSalt = null;
+            try (PreparedStatement ps = db.getConnection().prepareStatement(
+                    "SELECT password_hash, salt FROM player_auth WHERE uuid=?")) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        storedHash = rs.getString("password_hash");
+                        storedSalt = rs.getString("salt");
+                    }
                 }
+            } catch (SQLException e) {
+                plugin.getLogger().warning("Failed to query auth for " + uuid + ": " + e.getMessage());
             }
-        } catch (SQLException ignored) {
-        }
-
-        if (storedHash == null || storedSalt == null) {
-            lang.sendMessage(player, "messages.auth-not-registered");
-            return false;
-        }
-        if (!verifyPassword(password, storedSalt, storedHash)) {
-            int fails = failedAttempts.merge(player.getUniqueId(), 1, Integer::sum);
-            if (fails >= config.getMaxFailedAttempts()) {
-                failedAttempts.remove(player.getUniqueId());
-                player.kick(lang.component(player, "messages.auth-too-many-failures"));
-            } else {
-                lang.sendMessage(player, "messages.auth-wrong-password");
+            if (storedHash == null || storedSalt == null) {
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    inFlightAuth.remove(uuid);
+                    if (player.isOnline() && !isAuthenticated(player)) {
+                        lang.sendMessage(player, "messages.auth-not-registered");
+                    }
+                });
+                return;
             }
-            return false;
-        }
-        failedAttempts.remove(player.getUniqueId());
-        loggedIn.add(player.getUniqueId());
-        cancelTimeout(player.getUniqueId());
-        lang.sendMessage(player, "messages.auth-logged-in");
-        onLoginSuccess(player);
+            boolean match = verifyPassword(password, storedSalt, storedHash);
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                inFlightAuth.remove(uuid);
+                if (!player.isOnline() || isAuthenticated(player)) return;
+                if (!match) {
+                    int fails = failedAttempts.merge(uuid, 1, Integer::sum);
+                    if (fails >= config.getMaxFailedAttempts()) {
+                        failedAttempts.remove(uuid);
+                        lockoutUntil.put(rateKey, System.currentTimeMillis() + 5 * 60_000L);
+                        for (Player op : Bukkit.getOnlinePlayers()) {
+                            if (op.isOp()) {
+                                op.sendMessage(lang.component("&c[Security] Brute-force lockout triggered for " + player.getName() + " (" + ip + ")"));
+                            }
+                        }
+                        player.kick(lang.component(player, "messages.auth-too-many-failures"));
+                    } else {
+                        lang.sendMessage(player, "messages.auth-wrong-password");
+                    }
+                    return;
+                }
+                failedAttempts.remove(uuid);
+                loggedIn.add(uuid);
+                cancelTimeout(uuid);
+                lang.sendMessage(player, "messages.auth-logged-in");
+                onLoginSuccess(player);
+            });
+        });
         return true;
     }
 

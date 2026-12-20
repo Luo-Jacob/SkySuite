@@ -36,15 +36,18 @@ import java.util.concurrent.ThreadLocalRandom;
 public class TechListener implements Listener {
     public static class BackpackHolder implements InventoryHolder {
         private final EquipmentSlot hand;
+        private final int lockedSlot;
         private final int size;
         private Inventory inventory;
 
-        public BackpackHolder(EquipmentSlot hand, int size) {
+        public BackpackHolder(EquipmentSlot hand, int lockedSlot, int size) {
             this.hand = hand;
+            this.lockedSlot = lockedSlot;
             this.size = size;
         }
 
         public EquipmentSlot getHand() { return hand; }
+        public int getLockedSlot() { return lockedSlot; }
         public int getSize() { return size; }
         public void setInventory(Inventory inv) { this.inventory = inv; }
         @Override
@@ -73,6 +76,16 @@ public class TechListener implements Listener {
         }
         Island island = islands.getIslandAt(loc);
         return island != null && island.hasPermission(player.getUniqueId(), IslandFlag.TECH_MACHINE_USE);
+    }
+
+    private boolean canBreakBlockHere(Player player, Location loc) {
+        if (!islands.isSkyBlockWorld(loc.getWorld()) || player.hasPermission("skyblockplus.admin")) {
+            return true;
+        }
+        Island island = islands.getIslandAt(loc);
+        return island != null
+                && island.hasPermission(player.getUniqueId(), IslandFlag.TECH_MACHINE_USE)
+                && island.hasPermission(player.getUniqueId(), IslandFlag.BLOCK_BREAK);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -155,7 +168,7 @@ public class TechListener implements Listener {
         while (!queue.isEmpty() && broken < 32) {
             Block b = queue.poll();
             if (b != start) {
-                if (!canUseTechHere(p, b.getLocation())) continue;
+                if (!canBreakBlockHere(p, b.getLocation())) continue;
                 b.breakNaturally(p.getInventory().getItemInMainHand());
             }
             broken++;
@@ -188,20 +201,21 @@ public class TechListener implements Listener {
                             && rel.getZ() == island.getCenterZ()) continue;
                     if (plugin.getLobbyManager() != null && plugin.getLobbyManager().isInLobby(rel.getLocation())
                             && !p.hasPermission("skyblockplus.admin")) continue;
-                    if (!canUseTechHere(p, rel.getLocation())) continue;
+                    if (!canBreakBlockHere(p, rel.getLocation())) continue;
                     rel.breakNaturally(pick);
                 }
             }
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) return;
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
 
         Player p = event.getPlayer();
+        if (plugin.getAuthManager() != null && !plugin.getAuthManager().isAuthenticated(p)) return;
         ItemStack hand = p.getInventory().getItemInMainHand();
         String itemTechId = tech.getTechId(hand);
 
@@ -218,6 +232,10 @@ public class TechListener implements Listener {
                         lang.sendMessage(p, "messages.visitor-denied");
                         return;
                     }
+                }
+                if (!plugin.getConfigManager().isMarketEnabled()) {
+                    lang.sendMessage(p, "messages.sellwand-empty");
+                    return;
                 }
                 double mult = switch (itemTechId) {
                     case "SELL_WAND_GOLD" -> 1.25;
@@ -309,9 +327,9 @@ public class TechListener implements Listener {
                 if (hand.getType() == Material.GRAVEL || hand.getType() == Material.SAND || "SIFTED_DUST".equals(tech.getTechId(hand))) {
                     hand.setAmount(hand.getAmount() - 1);
                     int r = ThreadLocalRandom.current().nextInt(100);
-                    ItemStack reward = r < 40 ? new ItemStack(Material.IRON_NUGGET, 3)
-                            : r < 70 ? new ItemStack(Material.GOLD_NUGGET, 2)
-                            : r < 90 ? tech.createTechItem(TechRegistry.get("CRUSHED_ORE"), l, 1)
+                    ItemStack reward = r < 42 ? new ItemStack(Material.IRON_NUGGET, 2)
+                            : r < 72 ? new ItemStack(Material.GOLD_NUGGET, 1)
+                            : r < 96 ? tech.createTechItem(TechRegistry.get("CRUSHED_ORE"), l, 1)
                             : new ItemStack(Material.DIAMOND, 1);
                     giveOrDrop(p, reward);
                     p.playSound(p.getLocation(), Sound.ITEM_BUCKET_EMPTY, 0.7f, 1.2f);
@@ -336,6 +354,17 @@ public class TechListener implements Listener {
                     lang.sendMessage(p, "messages.tech-multiblock-hint");
                 }
             }
+            case "COAL_GENERATOR" -> {
+                if (plugin.getConfigManager().isCoalGeneratorConsumesFuel()
+                        && (hand.getType() == Material.COAL || hand.getType() == Material.CHARCOAL)) {
+                    hand.setAmount(hand.getAmount() - 1);
+                    machines.addFuel(pm.getPos(), 10);
+                    p.playSound(p.getLocation(), Sound.ITEM_FIRECHARGE_USE, 0.7f, 1.1f);
+                    p.sendActionBar(lang.component("&a+10 Fuel ticks (" + machines.getFuelTicks(pm.getPos()) + ")"));
+                } else if (plugin.getGuiManager() != null) {
+                    plugin.getGuiManager().openTechMachineStatus(p, pm);
+                }
+            }
             default -> {
                 if (plugin.getGuiManager() != null) {
                     plugin.getGuiManager().openTechMachineStatus(p, pm);
@@ -345,7 +374,8 @@ public class TechListener implements Listener {
     }
 
     private void openBackpack(Player p, ItemStack bag, int size) {
-        BackpackHolder holder = new BackpackHolder(EquipmentSlot.HAND, size);
+        int lockedSlot = p.getInventory().getHeldItemSlot();
+        BackpackHolder holder = new BackpackHolder(EquipmentSlot.HAND, lockedSlot, size);
         Inventory inv = Bukkit.createInventory(holder, size, bag.getItemMeta().displayName());
         holder.setInventory(inv);
         String encoded = bag.getItemMeta().getPersistentDataContainer().get(tech.getBackpackKey(), PersistentDataType.STRING);
@@ -362,7 +392,7 @@ public class TechListener implements Listener {
     public void onBackpackClose(InventoryCloseEvent event) {
         if (!(event.getInventory().getHolder() instanceof BackpackHolder holder)) return;
         if (!(event.getPlayer() instanceof Player p)) return;
-        ItemStack bag = p.getInventory().getItem(holder.getHand());
+        ItemStack bag = p.getInventory().getItem(holder.getLockedSlot());
         if (bag == null || !bag.hasItemMeta()) return;
         String tid = tech.getTechId(bag);
         if (!"SMALL_BACKPACK".equals(tid) && !"LARGE_BACKPACK".equals(tid)) return;
@@ -390,8 +420,15 @@ public class TechListener implements Listener {
                 World w = Bukkit.getWorld(parts[0]);
                 if (w != null) {
                     Location target = new Location(w, Double.parseDouble(parts[1]), Double.parseDouble(parts[2]), Double.parseDouble(parts[3]));
-                    p.teleport(target);
-                    lang.sendMessage(p, "messages.tech-gps-teleported");
+                    if (islands.isSkyBlockWorld(w)) {
+                        Island targetIsl = islands.getIslandAt(target);
+                        if (targetIsl != null && !islands.canEnterIsland(p, targetIsl)) {
+                            return;
+                        }
+                    }
+                    if (p.teleport(target)) {
+                        lang.sendMessage(p, "messages.tech-gps-teleported");
+                    }
                 }
             }
         }
@@ -442,10 +479,22 @@ public class TechListener implements Listener {
         }
     }
 
-    // Bug Audit Fix: prevent nesting backpacks inside backpacks
+    // Bug Audit Fix: prevent nesting backpacks and lock the opened backpack slot
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBackpackClick(InventoryClickEvent event) {
-        if (!(event.getInventory().getHolder() instanceof BackpackHolder)) return;
+        if (!(event.getInventory().getHolder() instanceof BackpackHolder holder)) return;
+        if (event.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY
+                || event.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND
+                || event.getClick() == org.bukkit.event.inventory.ClickType.DROP
+                || event.getClick() == org.bukkit.event.inventory.ClickType.CONTROL_DROP) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getClickedInventory() == event.getWhoClicked().getInventory()
+                && event.getSlot() == holder.getLockedSlot()) {
+            event.setCancelled(true);
+            return;
+        }
         ItemStack clicked = event.getCurrentItem();
         ItemStack cursor = event.getCursor();
         String id1 = tech.getTechId(clicked);

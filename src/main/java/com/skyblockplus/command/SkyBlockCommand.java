@@ -115,7 +115,24 @@ public class SkyBlockCommand implements CommandExecutor, TabCompleter {
                 else plugin.getIslandManager().recalculateLevel(p, isl);
             }
             case "chat", "tc" -> plugin.getIslandManager().toggleTeamChat(p);
-            case "bank" -> plugin.getGuiManager().openBank(p);
+            case "bank" -> {
+                if (args.length >= 3) {
+                    Island isl = plugin.getIslandManager().getIsland(p);
+                    if (isl == null) { lang.sendMessage(p, "messages.island-none"); return true; }
+                    try {
+                        double amt = Double.parseDouble(args[2]);
+                        if (args[1].equalsIgnoreCase("deposit")) {
+                            plugin.getBankManager().depositCoins(p, isl, amt);
+                        } else if (args[1].equalsIgnoreCase("withdraw")) {
+                            plugin.getBankManager().withdrawCoins(p, isl, amt);
+                        }
+                    } catch (NumberFormatException e) {
+                        lang.sendMessage(p, "messages.invalid-number");
+                    }
+                } else {
+                    plugin.getGuiManager().openBank(p);
+                }
+            }
             case "chest" -> plugin.getIslandChestManager().openChest(p, plugin.getIslandManager().getIsland(p));
             case "upgrades" -> plugin.getGuiManager().openUpgrades(p);
             case "boosters" -> plugin.getGuiManager().openBoosters(p);
@@ -325,54 +342,113 @@ public class SkyBlockCommand implements CommandExecutor, TabCompleter {
             case "resource" -> {
                 if (args.length >= 2 && args[1].equalsIgnoreCase("reset")) {
                     if (!p.hasPermission("skyblockplus.admin")) { lang.sendMessage(p, "messages.no-permission"); return true; }
+                    plugin.getDatabaseManager().logAdminAudit(p.getName(), "RESOURCE_RESET", plugin.getConfigManager().getResourceWorldName(), "");
                     plugin.getResourceWorldManager().resetResourceWorld(p);
                 } else {
                     plugin.getResourceWorldManager().teleportToResourceWorld(p);
                 }
             }
-            case "qq" -> {
-                if (!p.hasPermission("skyblockplus.admin")) {
-                    String bound = plugin.getQqBindManager().getBoundQQ(p.getUniqueId());
-                    lang.sendMessage(p, "messages.qq-player-status", bound == null ? "Unbound" : bound);
+            case "prefs", "settings" -> plugin.getGuiManager().openPlayerPrefs(p);
+            case "horn" -> {
+                if (args.length < 2) {
+                    p.sendMessage(lang.component("&eUsage: /is horn <message> (costs 500 coins)"));
                     return true;
                 }
-                if (args.length == 1 || args[1].equalsIgnoreCase("gui")) {
-                    plugin.getGuiManager().openQqBindManager(p, 0);
-                } else if (args[1].equalsIgnoreCase("status")) {
-                    var ws = plugin.getOneBotWebhookServer();
-                    lang.sendMessage(p, "messages.qq-status-info",
-                            ws != null && ws.isRunning() ? "RUNNING" : "STOPPED",
-                            ws != null ? ws.getEndpointUrl() : "-",
-                            plugin.getConfigManager().getQqGroupId(),
-                            plugin.getQqBindManager().listPendingCodes().size(),
-                            ws != null ? ws.getEventsReceived() : 0,
-                            ws != null ? ws.getLastEventSummary() : "none");
-                } else if (args.length >= 3 && args[1].equalsIgnoreCase("test")) {
-                    String testQq = args.length >= 4 ? args[3] : "10001";
-                    var res = plugin.getQqBindManager().completeBindingByCode(args[2], testQq);
-                    lang.sendMessage(p, "messages.qq-test-result", res.success() ? "OK" : "FAIL", res.message());
-                } else if (args.length >= 3 && args[1].equalsIgnoreCase("approve")) {
-                    var pc = plugin.getQqBindManager().findPendingByQuery(args[2]);
-                    if (pc == null) {
-                        lang.sendMessage(p, "messages.player-not-found");
-                    } else {
-                        plugin.getQqBindManager().approvePending(pc);
-                        lang.sendMessage(p, "messages.qq-approved", pc.playerName(), pc.code());
-                    }
-                } else if (args.length >= 4 && args[1].equalsIgnoreCase("bind")) {
-                    OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
-                    plugin.getQqBindManager().saveBinding(target.getUniqueId(), args[2], args[3]);
-                    lang.sendMessage(p, "messages.qq-admin-bound", args[2], args[3]);
-                } else if (args.length >= 3 && args[1].equalsIgnoreCase("unbind")) {
-                    OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
-                    plugin.getQqBindManager().unbind(target.getUniqueId());
-                    lang.sendMessage(p, "messages.qq-admin-unbound", args[2]);
-                } else if (args.length >= 3 && args[1].equalsIgnoreCase("info")) {
-                    OfflinePlayer target = Bukkit.getOfflinePlayer(args[2]);
-                    String qq = plugin.getQqBindManager().getBoundQQ(target.getUniqueId());
-                    lang.sendMessage(p, "messages.qq-admin-info", args[2], qq == null ? "Unbound" : qq);
+                if (!plugin.getEconomyManager().withdrawCoins(p, 500.0)) {
+                    lang.sendMessage(p, "messages.not-enough-coins", 500.0);
+                    return true;
+                }
+                String msg = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length));
+                for (Player online : Bukkit.getOnlinePlayers()) {
+                    if (plugin.getPlayerPrefsManager() != null && !plugin.getPlayerPrefsManager().get(online.getUniqueId()).showBroadcasts) continue;
+                    online.sendMessage(lang.component("&6[Horn] &e" + p.getName() + "&7: &f" + msg));
                 }
             }
+            case "redpacket" -> {
+                if (args.length < 3) {
+                    p.sendMessage(lang.component("&eUsage: /is redpacket <coins> <count>"));
+                    return true;
+                }
+                try {
+                    double coins = Double.parseDouble(args[1]);
+                    int count = Integer.parseInt(args[2]);
+                    plugin.getRedPacketManager().send(p, coins, count);
+                } catch (NumberFormatException e) {
+                    lang.sendMessage(p, "messages.invalid-number");
+                }
+            }
+            case "grab" -> {
+                if (args.length < 2) {
+                    p.sendMessage(lang.component("&eUsage: /is grab <id>"));
+                    return true;
+                }
+                try {
+                    plugin.getRedPacketManager().grab(p, Integer.parseInt(args[1]));
+                } catch (NumberFormatException e) {
+                    lang.sendMessage(p, "messages.invalid-number");
+                }
+            }
+            case "snapshot" -> {
+                Island isl = plugin.getIslandManager().getIsland(p);
+                if (isl == null) { lang.sendMessage(p, "messages.island-none"); return true; }
+                if (args.length >= 2 && args[1].equalsIgnoreCase("restore")) {
+                    plugin.getIslandSnapshotManager().restoreSnapshot(p, isl);
+                } else {
+                    plugin.getIslandSnapshotManager().saveSnapshot(p, isl);
+                }
+            }
+            case "audit" -> {
+                if (!p.hasPermission("skyblockplus.admin")) { lang.sendMessage(p, "messages.no-permission"); return true; }
+                int lim = 15;
+                if (args.length >= 2) {
+                    try { lim = Integer.parseInt(args[1]); } catch (NumberFormatException ignored) {}
+                }
+                p.sendMessage(lang.component("&b=== Recent Admin Audit Logs ==="));
+                for (String line : plugin.getDatabaseManager().getRecentAuditLogs(lim)) {
+                    p.sendMessage(lang.component(line));
+                }
+            }
+            case "time" -> {
+                String mode = args.length >= 2 ? args[1].toLowerCase() : "reset";
+                switch (mode) {
+                    case "day" -> { p.setPlayerTime(6000L, false); p.sendMessage(lang.component("&eTime set to Day (personal view).")); }
+                    case "night" -> { p.setPlayerTime(18000L, false); p.sendMessage(lang.component("&9Time set to Night (personal view).")); }
+                    default -> { p.resetPlayerTime(); p.sendMessage(lang.component("&aTime synced back to server.")); }
+                }
+            }
+            case "weather" -> {
+                String mode = args.length >= 2 ? args[1].toLowerCase() : "reset";
+                switch (mode) {
+                    case "clear", "sun" -> { p.setPlayerWeather(org.bukkit.WeatherType.CLEAR); p.sendMessage(lang.component("&eWeather set to Clear (personal view).")); }
+                    case "rain" -> { p.setPlayerWeather(org.bukkit.WeatherType.DOWNFALL); p.sendMessage(lang.component("&9Weather set to Rain (personal view).")); }
+                    default -> { p.resetPlayerWeather(); p.sendMessage(lang.component("&aWeather synced back to server.")); }
+                }
+            }
+            case "minion" -> {
+                if (args.length >= 3 && args[1].equalsIgnoreCase("buy")) {
+                    plugin.getMinionManager().buyMinion(p, args[2]);
+                } else {
+                    Island isl = plugin.getIslandManager().getIsland(p);
+                    if (isl == null) { lang.sendMessage(p, "messages.island-none"); return true; }
+                    var list = plugin.getMinionManager().getIslandMinions(isl.getId());
+                    p.sendMessage(lang.component("&b=== Island Minions (" + list.size() + "/3) ==="));
+                    for (var m : list) {
+                        p.sendMessage(lang.component("&e#" + m.id() + " " + m.type() + " Lv." + m.level() + " &7(stored: " + m.storedItems() + ")"));
+                    }
+                    p.sendMessage(lang.component("&7Buy: /is minion buy <miner|farmer|lumber> (1000 coins)"));
+                }
+            }
+            case "boss" -> {
+                if (args.length >= 2 && args[1].equalsIgnoreCase("spawn")) {
+                    if (!p.hasPermission("skyblockplus.admin")) { lang.sendMessage(p, "messages.no-permission"); return true; }
+                    plugin.getWorldBossManager().spawnBoss(p.getLocation());
+                } else {
+                    boolean active = plugin.getWorldBossManager().isBossActive();
+                    p.sendMessage(lang.component(active ? "&c[World Boss] Active now!" : "&7[World Boss] Not currently spawned."));
+                }
+            }
+            case "fish" -> plugin.getFishingCodexManager().sendStats(p);
+            case "achievements", "ach" -> plugin.getAchievementManager().sendList(p);
             case "lang" -> {
                 String next = lang.togglePlayerLanguage(p);
                 plugin.getEconomyManager().savePlayerLanguage(p.getUniqueId(), next);
@@ -426,14 +502,15 @@ public class SkyBlockCommand implements CommandExecutor, TabCompleter {
                     "join", "visit", "lobby", "pvp", "crate", "resource", "lang"
             ));
             if (sender.hasPermission("skyblockplus.admin")) {
-                subs.addAll(List.of("setlobby", "setpvp", "buildlobby", "buildpvp", "npc", "qq", "eco", "title", "config", "admin", "backup", "clearlag", "reload"));
+                subs.addAll(List.of("setlobby", "setpvp", "buildlobby", "buildpvp", "npc", "eco", "title", "config", "admin", "backup", "clearlag", "audit", "reload"));
             }
+            subs.addAll(List.of("prefs", "chat", "horn", "redpacket", "grab", "bank", "snapshot", "time", "weather", "minion", "boss", "fish", "achievements"));
             return filterPrefix(subs, args[0]);
         }
         String sub = args[0].toLowerCase();
         if (args.length == 2) {
             return switch (sub) {
-                case "create" -> filterPrefix(List.of("CLASSIC_OAK", "ONE_BLOCK", "RANDOM_BLOCK", "NINE_SELECT_ONE"), args[1]);
+                case "create" -> filterPrefix(List.of("CLASSIC_OAK", "ONE_BLOCK", "RANDOM_BLOCK", "NINE_SELECT_ONE", "CHERRY_BLOSSOM", "BAMBOO_PANDA"), args[1]);
                 case "pvp" -> filterPrefix(List.of("leave", "top"), args[1]);
                 case "auction", "ah" -> filterPrefix(List.of("sell"), args[1]);
                 case "trade" -> {
@@ -446,8 +523,6 @@ public class SkyBlockCommand implements CommandExecutor, TabCompleter {
                         ? filterPrefix(List.of("create", "remove", "list"), args[1]) : List.of();
                 case "crate", "crates" -> sender.hasPermission("skyblockplus.admin")
                         ? filterPrefix(List.of("set"), args[1]) : List.of();
-                case "qq" -> sender.hasPermission("skyblockplus.admin")
-                        ? filterPrefix(List.of("gui", "status", "test", "approve", "bind", "unbind", "info"), args[1]) : List.of();
                 case "eco" -> sender.hasPermission("skyblockplus.admin")
                         ? filterPrefix(List.of("give", "take", "set"), args[1]) : List.of();
                 case "resource" -> sender.hasPermission("skyblockplus.admin")

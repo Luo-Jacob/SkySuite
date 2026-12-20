@@ -3,6 +3,7 @@ package com.skyblockplus.progression;
 import com.skyblockplus.SkyBlockPlusPlugin;
 import com.skyblockplus.config.ConfigManager;
 import com.skyblockplus.island.Island;
+import com.skyblockplus.island.IslandRole;
 import com.skyblockplus.lang.LangManager;
 import com.skyblockplus.storage.DatabaseManager;
 import org.bukkit.entity.Player;
@@ -33,7 +34,7 @@ public class BankManager {
     }
 
     public boolean depositCoins(Player player, Island island, double amount) {
-        if (amount <= 0) return false;
+        if (!Double.isFinite(amount) || amount <= 0) return false;
         double limit = getCoinsLimit(island);
         if (island.getBankCoins() + amount > limit) {
             lang.sendMessage(player, "messages.bank-limit-reached", limit);
@@ -43,18 +44,22 @@ public class BankManager {
             lang.sendMessage(player, "messages.not-enough-coins", amount);
             return false;
         }
-        island.setBankCoins(island.getBankCoins() + amount);
+        island.setBankCoins(Math.round((island.getBankCoins() + amount) * 100.0) / 100.0);
         persistBank(island, player.getName(), "DEPOSIT", "COINS", amount);
         lang.sendMessage(player, "messages.bank-deposited", amount, "Coins");
         return true;
     }
 
     public boolean withdrawCoins(Player player, Island island, double amount) {
-        if (amount <= 0 || island.getBankCoins() < amount) {
+        if (!island.getRole(player.getUniqueId()).isAtLeast(IslandRole.ADMIN)) {
+            lang.sendMessage(player, "messages.protection-denied", "ADMIN");
+            return false;
+        }
+        if (!Double.isFinite(amount) || amount <= 0 || island.getBankCoins() < amount) {
             lang.sendMessage(player, "messages.not-enough-coins", amount);
             return false;
         }
-        island.setBankCoins(island.getBankCoins() - amount);
+        island.setBankCoins(Math.max(0.0, Math.round((island.getBankCoins() - amount) * 100.0) / 100.0));
         plugin.getEconomyManager().depositCoins(player, amount);
         persistBank(island, player.getName(), "WITHDRAW", "COINS", amount);
         lang.sendMessage(player, "messages.bank-withdrawn", amount, "Coins");
@@ -73,6 +78,10 @@ public class BankManager {
     }
 
     public boolean withdrawCrystals(Player player, Island island, int amount) {
+        if (!island.getRole(player.getUniqueId()).isAtLeast(IslandRole.ADMIN)) {
+            lang.sendMessage(player, "messages.protection-denied", "ADMIN");
+            return false;
+        }
         if (amount <= 0 || island.getBankCrystals() < amount) {
             lang.sendMessage(player, "messages.not-enough-crystals", amount);
             return false;
@@ -84,13 +93,40 @@ public class BankManager {
         return true;
     }
 
+    public static int getExpAtLevel(int level) {
+        if (level <= 16) return level * level + 6 * level;
+        if (level <= 31) return (int) Math.floor(2.5 * level * level - 40.5 * level + 360);
+        return (int) Math.floor(4.5 * level * level - 162.5 * level + 2220);
+    }
+
+    public static int getExpToNextLevel(int level) {
+        if (level <= 15) return 2 * level + 7;
+        if (level <= 30) return 5 * level - 38;
+        return 9 * level - 158;
+    }
+
+    private int getExactTotalExp(Player player) {
+        int lvl = player.getLevel();
+        return getExpAtLevel(lvl) + Math.round(getExpToNextLevel(lvl) * player.getExp());
+    }
+
+    private void setExactTotalExp(Player player, int exp) {
+        int safe = Math.max(0, exp);
+        player.setExp(0f);
+        player.setLevel(0);
+        player.setTotalExperience(0);
+        if (safe > 0) {
+            player.giveExp(safe);
+        }
+    }
+
     public boolean depositExp(Player player, Island island, int amount) {
-        int current = player.getTotalExperience();
+        int current = getExactTotalExp(player);
         if (amount <= 0 || current < amount) {
             lang.sendMessage(player, "messages.not-enough-exp");
             return false;
         }
-        player.giveExp(-amount);
+        setExactTotalExp(player, current - amount);
         island.setBankExp(island.getBankExp() + amount);
         persistBank(island, player.getName(), "DEPOSIT", "EXP", amount);
         lang.sendMessage(player, "messages.bank-deposited", amount, "EXP");
@@ -98,12 +134,16 @@ public class BankManager {
     }
 
     public boolean withdrawExp(Player player, Island island, int amount) {
+        if (!island.getRole(player.getUniqueId()).isAtLeast(IslandRole.ADMIN)) {
+            lang.sendMessage(player, "messages.protection-denied", "ADMIN");
+            return false;
+        }
         if (amount <= 0 || island.getBankExp() < amount) {
             lang.sendMessage(player, "messages.not-enough-exp");
             return false;
         }
         island.setBankExp(island.getBankExp() - amount);
-        player.giveExp(amount);
+        setExactTotalExp(player, getExactTotalExp(player) + amount);
         persistBank(island, player.getName(), "WITHDRAW", "EXP", amount);
         lang.sendMessage(player, "messages.bank-withdrawn", amount, "EXP");
         return true;

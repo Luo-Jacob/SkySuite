@@ -34,6 +34,8 @@ public class DatabaseManager {
         connection = DriverManager.getConnection(jdbcUrl);
         try (Statement st = connection.createStatement()) {
             st.execute("PRAGMA journal_mode=WAL;");
+            st.execute("PRAGMA synchronous=NORMAL;");
+            st.execute("PRAGMA busy_timeout=5000;");
             st.execute("PRAGMA foreign_keys=ON;");
             createTables(st);
         }
@@ -330,6 +332,74 @@ public class DatabaseManager {
             );
         """);
 
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS crate_pending_rewards (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_uuid TEXT NOT NULL,
+                coins REAL NOT NULL DEFAULT 0,
+                crystals INTEGER NOT NULL DEFAULT 0,
+                item_base64 TEXT,
+                reward_name TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+        """);
+
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS pvp_saved_inventories (
+                player_uuid TEXT PRIMARY KEY,
+                storage_base64 TEXT NOT NULL,
+                armor_base64 TEXT NOT NULL,
+                offhand_base64 TEXT NOT NULL,
+                saved_at INTEGER NOT NULL
+            );
+        """);
+
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS player_prefs (
+                player_uuid TEXT PRIMARY KEY,
+                show_scoreboard INTEGER NOT NULL DEFAULT 1,
+                play_sounds INTEGER NOT NULL DEFAULT 1,
+                show_broadcasts INTEGER NOT NULL DEFAULT 1,
+                auto_pickup INTEGER NOT NULL DEFAULT 0
+            );
+        """);
+
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS admin_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_name TEXT NOT NULL,
+                action TEXT NOT NULL,
+                target TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+        """);
+
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS island_minions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                island_id INTEGER NOT NULL,
+                owner_uuid TEXT NOT NULL,
+                minion_type TEXT NOT NULL,
+                level INTEGER NOT NULL DEFAULT 1,
+                world TEXT NOT NULL,
+                x REAL NOT NULL,
+                y REAL NOT NULL,
+                z REAL NOT NULL,
+                stored_items INTEGER NOT NULL DEFAULT 0,
+                last_tick INTEGER NOT NULL
+            );
+        """);
+
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS player_achievements (
+                player_uuid TEXT NOT NULL,
+                achievement_id TEXT NOT NULL,
+                unlocked_at INTEGER NOT NULL,
+                PRIMARY KEY (player_uuid, achievement_id)
+            );
+        """);
+
         // Safe migration for existing islands table
         try {
             st.execute("ALTER TABLE islands ADD COLUMN crystal_level INTEGER NOT NULL DEFAULT 0;");
@@ -358,28 +428,92 @@ public class DatabaseManager {
         return connection;
     }
 
-    public synchronized File backupTo(File backupsDir, int keepCount) throws SQLException {
+    public File backupTo(File backupsDir, int keepCount) throws SQLException {
         if (!backupsDir.exists() && !backupsDir.mkdirs()) {
             throw new SQLException("Failed to create backups directory: " + backupsDir.getAbsolutePath());
         }
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        File out = new File(backupsDir, "skyblockplus-" + stamp + ".db");
+        File out = new File(backupsDir, "skysuite-" + stamp + ".db");
         int suffix = 1;
         while (out.exists()) {
-            out = new File(backupsDir, "skyblockplus-" + stamp + "-" + (suffix++) + ".db");
+            out = new File(backupsDir, "skysuite-" + stamp + "-" + (suffix++) + ".db");
         }
         String escapedPath = out.getAbsolutePath().replace("'", "''");
-        try (Statement st = getConnection().createStatement()) {
+        try (Connection backupConn = DriverManager.getConnection(jdbcUrl);
+             Statement st = backupConn.createStatement()) {
+            st.execute("PRAGMA busy_timeout=5000;");
             st.execute("VACUUM INTO '" + escapedPath + "';");
         }
         int keep = Math.max(1, keepCount);
-        File[] files = backupsDir.listFiles((dir, name) -> name.startsWith("skyblockplus-") && name.endsWith(".db"));
+        File[] files = backupsDir.listFiles((dir, name) ->
+                (name.startsWith("skysuite-") || name.startsWith("skyblockplus-")) && name.endsWith(".db"));
         if (files != null && files.length > keep) {
             Arrays.sort(files, Comparator.comparingLong(File::lastModified));
             for (int i = 0; i < files.length - keep; i++) {
                 //noinspection ResultOfMethodCallIgnored
                 files[i].delete();
             }
+        }
+        return out;
+    }
+
+    @FunctionalInterface
+    public interface SqlRunnable {
+        void run(Connection conn) throws SQLException;
+    }
+
+    public synchronized boolean runInTransaction(SqlRunnable body) {
+        Connection conn = getConnection();
+        if (conn == null) return false;
+        boolean prevAuto = true;
+        try {
+            prevAuto = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            body.run(conn);
+            conn.commit();
+            return true;
+        } catch (SQLException e) {
+            try { conn.rollback(); } catch (SQLException ignored) {}
+            if (logger != null) {
+                logger.log(Level.WARNING, "SQLite transaction rolled back", e);
+            }
+            return false;
+        } finally {
+            try { conn.setAutoCommit(prevAuto); } catch (SQLException ignored) {}
+        }
+    }
+
+    public synchronized void logAdminAudit(String actor, String action, String target, String detail) {
+        try (PreparedStatement ps = getConnection().prepareStatement(
+                "INSERT INTO admin_audit_logs (actor_name, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?)")) {
+            ps.setString(1, actor == null ? "CONSOLE" : actor);
+            ps.setString(2, action);
+            ps.setString(3, target == null ? "-" : target);
+            ps.setString(4, detail == null ? "" : detail);
+            ps.setLong(5, System.currentTimeMillis());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            if (logger != null) {
+                logger.log(Level.WARNING, "Failed to log admin audit entry", e);
+            }
+        }
+    }
+
+    public synchronized java.util.List<String> getRecentAuditLogs(int limit) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try (PreparedStatement ps = getConnection().prepareStatement(
+                "SELECT actor_name, action, target, detail, created_at FROM admin_audit_logs ORDER BY id DESC LIMIT ?")) {
+            ps.setInt(1, Math.max(1, Math.min(50, limit)));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(String.format("&7[%s] &e%s &f-> &b%s &7(%s)",
+                            rs.getString("actor_name"),
+                            rs.getString("action"),
+                            rs.getString("target"),
+                            rs.getString("detail")));
+                }
+            }
+        } catch (SQLException ignored) {
         }
         return out;
     }

@@ -4,7 +4,6 @@ import com.skyblockplus.SkyBlockPlusPlugin;
 import com.skyblockplus.config.ConfigManager;
 import com.skyblockplus.lang.LangManager;
 import io.papermc.paper.event.player.AsyncChatEvent;
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -17,64 +16,22 @@ import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.*;
-import org.bukkit.scheduler.BukkitTask;
-
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class AuthListener implements Listener {
     private final SkyBlockPlusPlugin plugin;
     private final ConfigManager config;
     private final LangManager lang;
     private final AuthManager auth;
-    private final QQBindManager qq;
-    private final Map<UUID, BukkitTask> qqRemindTasks = new ConcurrentHashMap<>();
 
-    public AuthListener(SkyBlockPlusPlugin plugin, ConfigManager config, LangManager lang,
-                        AuthManager auth, QQBindManager qq) {
+    public AuthListener(SkyBlockPlusPlugin plugin, ConfigManager config, LangManager lang, AuthManager auth) {
         this.plugin = plugin;
         this.config = config;
         this.lang = lang;
         this.auth = auth;
-        this.qq = qq;
     }
 
     private boolean isFrozen(Player p) {
-        return !auth.isAuthenticated(p) || qq.isWaitingInLobby(p.getUniqueId());
-    }
-
-    public void onQqBoundOnline(UUID uuid) {
-        BukkitTask task = qqRemindTasks.remove(uuid);
-        if (task != null) task.cancel();
-        Player p = Bukkit.getPlayer(uuid);
-        if (p != null && p.isOnline()) {
-            lang.sendMessage(p, "messages.qq-lobby-unlocked");
-            auth.onJoin(p);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH)
-    public void onPreLogin(AsyncPlayerPreLoginEvent event) {
-        UUID uuid = event.getUniqueId();
-        String name = event.getName();
-        boolean isOp = Bukkit.getOfflinePlayer(uuid).isOp()
-                || Bukkit.getOperators().stream().anyMatch(op ->
-                        uuid.equals(op.getUniqueId()) || (op.getName() != null && op.getName().equalsIgnoreCase(name)));
-        if (qq.requiresQQBind(uuid, name, Bukkit.getOnlineMode(), isOp)) {
-            String code = qq.getOrCreateCode(uuid, name);
-            if (config.isQqKickOnJoin()) {
-                qq.clearWaitingInLobby(uuid);
-                int expireMinutes = Math.max(1, config.getQqCodeExpireSeconds() / 60);
-                String msg = lang.formatLang(LangManager.ZH_CN, "messages.qq-kick-bind",
-                        config.getQqGroupDisplay(), code, expireMinutes);
-                event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, lang.component(msg));
-            } else {
-                qq.markWaitingInLobby(uuid);
-            }
-        } else {
-            qq.clearWaitingInLobby(uuid);
-        }
+        return !auth.isAuthenticated(p);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -106,37 +63,20 @@ public class AuthListener implements Listener {
                 && "world".equalsIgnoreCase(p.getWorld().getName());
         boolean shouldTeleportLobby = config.isLobbyTeleportFirstJoin()
                 && (!config.isTeleportOnlyFirstJoin() || !p.hasPlayedBefore());
-        if ((shouldTeleportLobby || inUnusedDefaultWorld || qq.isWaitingInLobby(p.getUniqueId())) && plugin.getLobbyManager() != null) {
+        if ((shouldTeleportLobby || inUnusedDefaultWorld) && plugin.getLobbyManager() != null) {
             plugin.getLobbyManager().teleportLobby(p);
-        }
-
-        if (qq.isWaitingInLobby(p.getUniqueId())) {
-            String code = qq.getOrCreateCode(p.getUniqueId(), p.getName());
-            lang.sendMessage(p, "messages.qq-lobby-wait-prompt", config.getQqGroupDisplay(), code);
-            BukkitTask existing = qqRemindTasks.remove(p.getUniqueId());
-            if (existing != null) existing.cancel();
-            BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-                if (!p.isOnline() || !qq.isWaitingInLobby(p.getUniqueId())) {
-                    BukkitTask t = qqRemindTasks.remove(p.getUniqueId());
-                    if (t != null) t.cancel();
-                    return;
-                }
-                String cur = qq.getOrCreateCode(p.getUniqueId(), p.getName());
-                lang.sendMessage(p, "messages.qq-lobby-wait-prompt", config.getQqGroupDisplay(), cur);
-            }, 200L, 200L);
-            qqRemindTasks.put(p.getUniqueId(), task);
-            return;
         }
         auth.onJoin(p);
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        UUID uuid = event.getPlayer().getUniqueId();
-        BukkitTask t = qqRemindTasks.remove(uuid);
-        if (t != null) t.cancel();
-        qq.clearWaitingInLobby(uuid);
-        auth.onQuit(event.getPlayer());
+        Player p = event.getPlayer();
+        auth.onQuit(p);
+        if (plugin.getEconomyManager() != null) {
+            plugin.getEconomyManager().evictPlayer(p.getUniqueId());
+        }
+        lang.evictPlayer(p.getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -152,12 +92,6 @@ public class AuthListener implements Listener {
     public void onCommand(PlayerCommandPreprocessEvent event) {
         Player p = event.getPlayer();
         if (!isFrozen(p)) return;
-        if (qq.isWaitingInLobby(p.getUniqueId())) {
-            event.setCancelled(true);
-            String code = qq.getOrCreateCode(p.getUniqueId(), p.getName());
-            lang.sendMessage(p, "messages.qq-lobby-wait-prompt", config.getQqGroupDisplay(), code);
-            return;
-        }
         String lower = event.getMessage().toLowerCase().trim();
         if (lower.startsWith("/login ") || lower.equals("/login")
                 || lower.startsWith("/l ") || lower.equals("/l")
@@ -174,12 +108,7 @@ public class AuthListener implements Listener {
         Player p = event.getPlayer();
         if (!isFrozen(p)) return;
         event.setCancelled(true);
-        if (qq.isWaitingInLobby(p.getUniqueId())) {
-            String code = qq.getOrCreateCode(p.getUniqueId(), p.getName());
-            lang.sendMessage(p, "messages.qq-lobby-wait-prompt", config.getQqGroupDisplay(), code);
-        } else {
-            lang.sendMessage(p, "messages.auth-freeze-hint");
-        }
+        lang.sendMessage(p, "messages.auth-freeze-hint");
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

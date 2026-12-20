@@ -100,11 +100,17 @@ public class GuiHolder implements InventoryHolder {
         }
     }
 
+    private static final Map<Material, ItemStack> FILLER_CACHE = new EnumMap<>(Material.class);
+
     public static ItemStack createFiller(Component name) {
         return createFiller(Material.LIGHT_GRAY_STAINED_GLASS_PANE, name);
     }
 
     public static ItemStack createFiller(Material material, Component name) {
+        ItemStack cached = FILLER_CACHE.get(material);
+        if (cached != null) {
+            return cached.clone();
+        }
         ItemStack pane = new ItemStack(material);
         ItemMeta meta = pane.getItemMeta();
         if (meta != null) {
@@ -112,6 +118,7 @@ public class GuiHolder implements InventoryHolder {
             meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ADDITIONAL_TOOLTIP);
             pane.setItemMeta(meta);
         }
-        return pane;
+        FILLER_CACHE.put(material, pane);
+        return pane.clone();
     }
 }

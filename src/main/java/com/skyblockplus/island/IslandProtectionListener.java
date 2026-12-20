@@ -293,10 +293,10 @@ public class IslandProtectionListener implements Listener {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
         if (!islands.isSkyBlockWorld(event.getLocation().getWorld())) return;
-        Island island = islands.getIslandAt(event.getLocation());
-        if (island == null || !island.getSetting(IslandFlag.MOB_GRIEFING)) {
-            event.blockList().clear();
-        }
+        event.blockList().removeIf(b -> {
+            Island isl = islands.getIslandAt(b.getLocation());
+            return isl == null || !isl.getSetting(IslandFlag.MOB_GRIEFING);
+        });
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -332,24 +332,20 @@ public class IslandProtectionListener implements Listener {
             }
         }
 
-        // Entering another island check (ban/lock + border/flight sync)
-        if (event.getFrom().getBlockX() >> 4 != to.getBlockX() >> 4
-                || event.getFrom().getBlockZ() >> 4 != to.getBlockZ() >> 4) {
+        // Entering another island check (block-level to prevent same-chunk border bypass)
+        if (event.getFrom().getBlockX() != to.getBlockX()
+                || event.getFrom().getBlockZ() != to.getBlockZ()) {
+            Island fromIsl = islands.getIslandAt(event.getFrom());
             Island at = islands.getIslandAt(to);
-            if (at != null) {
-                if (at.isBanned(player.getUniqueId()) && !player.hasPermission("skyblockplus.admin")) {
+            if (at != null && (fromIsl == null || fromIsl.getId() != at.getId())) {
+                if (!islands.canEnterIsland(player, at)) {
                     event.setCancelled(true);
-                    lang.sendMessage(player, "messages.island-player-banned");
-                    return;
-                }
-                if (!at.isMember(player.getUniqueId()) && !at.getCoops().containsKey(player.getUniqueId())
-                        && at.getSetting(IslandFlag.LOCKED) && !player.hasPermission("skyblockplus.admin")) {
-                    event.setCancelled(true);
-                    lang.sendMessage(player, "messages.island-locked");
                     return;
                 }
                 islands.syncPlayerWorldBorder(player, at);
                 islands.updateFlightForPlayer(player, at);
+            } else if (at == null && fromIsl != null) {
+                islands.updateFlightForPlayer(player, null);
             }
         }
     }
@@ -374,8 +370,8 @@ public class IslandProtectionListener implements Listener {
             else if (tier < 80) replacement = Material.IRON_ORE;
             else if (tier < 92 && oreLevel >= 2) replacement = Material.GOLD_ORE;
             else if (tier < 97 && oreLevel >= 3) replacement = Material.REDSTONE_ORE;
-            else if (oreLevel >= 4) replacement = Material.DIAMOND_ORE;
             else if (oreLevel >= 5 && tier >= 98) replacement = Material.EMERALD_ORE;
+            else if (oreLevel >= 4) replacement = Material.DIAMOND_ORE;
         }
         if (replacement != null) {
             event.getNewState().setType(replacement);
@@ -477,11 +473,19 @@ public class IslandProtectionListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent event) {
-        if (event.getTo() != null) {
-            syncVisitorCollision(event.getPlayer(), event.getTo());
+        Location to = event.getTo();
+        if (to == null) return;
+        Player p = event.getPlayer();
+        if (islands.isSkyBlockWorld(to.getWorld())) {
+            Island at = islands.getIslandAt(to);
+            if (at != null && !islands.canEnterIsland(p, at)) {
+                event.setCancelled(true);
+                return;
+            }
         }
+        syncVisitorCollision(p, to);
     }
 
     @EventHandler

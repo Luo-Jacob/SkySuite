@@ -78,22 +78,22 @@ public final class TechRegistry {
         reg(new TechItem("ENHANCED_CRAFTING_TABLE", TechCategory.MULTIBLOCKS, Material.CRAFTING_TABLE,
                 "&6增强合成台", "&6Enhanced Crafting Table",
                 List.of("&7放置并右键快速打开 SkyTech 配方合成"), List.of("&7Place & right-click for SkyTech crafting"),
-                1, 1, r(Material.CRAFTING_TABLE, Material.IRON_INGOT, null, null, null, null, null, null, null), true, 0, 0));
+                0, 1, r(Material.CRAFTING_TABLE, Material.IRON_INGOT, null, null, null, null, null, null, null), true, 0, 0));
 
         reg(new TechItem("GRIND_STONE", TechCategory.MULTIBLOCKS, Material.GRINDSTONE,
                 "&7科技磨石机", "&7Grind Stone",
                 List.of("&7右键手持圆石/原矿，将其粉碎成双倍矿粉"), List.of("&7Right-click with cobblestone/ores to crush into dust"),
-                2, 1, r(Material.SMOOTH_STONE, Material.IRON_INGOT, Material.SMOOTH_STONE, Material.STICK, Material.GRINDSTONE, Material.STICK, null, null, null), true, 0, 0));
+                0, 1, r(Material.SMOOTH_STONE, Material.IRON_INGOT, Material.SMOOTH_STONE, Material.STICK, Material.GRINDSTONE, Material.STICK, null, null, null), true, 0, 0));
 
         reg(new TechItem("ORE_WASHER", TechCategory.MULTIBLOCKS, Material.CAULDRON,
                 "&b全自动洗矿盆", "&bOre Washer",
                 List.of("&7右键手持筛滤矿粉/沙砾，清洗出铁/金/铜/钻石"), List.of("&7Right-click with sifted dust/gravel to wash out ores"),
-                3, 1, r(Material.IRON_INGOT, Material.WATER_BUCKET, Material.IRON_INGOT, Material.CAULDRON, null, null, null, null, null), true, 0, 0));
+                0, 1, r(Material.IRON_INGOT, Material.WATER_BUCKET, Material.IRON_INGOT, Material.CAULDRON, null, null, null, null, null), true, 0, 0));
 
         reg(new TechItem("SMELTERY", TechCategory.MULTIBLOCKS, Material.BLAST_FURNACE,
                 "&c高级冶炼炉", "&cSmeltery",
                 List.of("&7右键手持矿粉，直接熔炼为高纯度金属锭"), List.of("&7Right-click with dusts to smelt into ingots"),
-                4, 1, r(Material.BRICKS, Material.FURNACE, Material.BRICKS, Material.IRON_INGOT, Material.COAL_BLOCK, Material.IRON_INGOT, null, null, null), true, 0, 0));
+                0, 1, r(Material.BRICKS, Material.FURNACE, Material.BRICKS, Material.IRON_INGOT, Material.COAL_BLOCK, Material.IRON_INGOT, null, null, null), true, 0, 0));
 
         reg(new TechItem("AUTO_PANNING", TechCategory.MULTIBLOCKS, Material.COMPOSTER,
                 "&e淘金筛矿盘", "&eAutomated Panning Machine",
@@ -104,7 +104,7 @@ public final class TechRegistry {
         reg(new TechItem("ENERGY_REGULATOR", TechCategory.ELECTRICITY, Material.LIGHTNING_ROD,
                 "&e能量调节器", "&eEnergy Regulator",
                 List.of("&7电网核心节点：在 8 格范围内分配发电机电能"), List.of("&7Power grid core: distributes energy within 8 blocks"),
-                5, 1, r(Material.COPPER_INGOT, Material.REDSTONE_BLOCK, Material.COPPER_INGOT, Material.IRON_INGOT, Material.REPEATER, Material.IRON_INGOT, null, null, null), true, 1000, 0));
+                0, 1, r(Material.COPPER_INGOT, Material.REDSTONE_BLOCK, Material.COPPER_INGOT, Material.IRON_INGOT, Material.REPEATER, Material.IRON_INGOT, null, null, null), true, 1000, 0));
 
         reg(new TechItem("ENERGY_CAPACITOR", TechCategory.ELECTRICITY, Material.COPPER_BLOCK,
                 "&6能量电容箱", "&6Energy Capacitor",
@@ -113,13 +113,13 @@ public final class TechRegistry {
 
         reg(new TechItem("SOLAR_GENERATOR", TechCategory.ELECTRICITY, Material.DAYLIGHT_DETECTOR,
                 "&b太阳能发电机", "&bSolar Generator",
-                List.of("&7白天每秒产生 +25 J 电能 (自动输送至电网)"), List.of("&7Generates +25 J/s during daytime"),
-                6, 1, r(Material.GLASS, Material.LAPIS_LAZULI, Material.GLASS, Material.IRON_INGOT, Material.DAYLIGHT_DETECTOR, Material.IRON_INGOT, null, null, null), true, 500, 25));
+                List.of("&7白天每秒产生 +25 J 电能 (自动输送至 8 格内机器)"), List.of("&7Generates +25 J/s during daytime (8-block range)"),
+                0, 1, r(Material.GLASS, Material.LAPIS_LAZULI, Material.GLASS, Material.IRON_INGOT, Material.DAYLIGHT_DETECTOR, Material.IRON_INGOT, null, null, null), true, 500, 25));
 
         reg(new TechItem("COAL_GENERATOR", TechCategory.ELECTRICITY, Material.SMOKER,
                 "&8火力燃煤发电机", "&8Coal Generator",
-                List.of("&7全天候每秒稳定产生 +40 J 电能 (需周围8格有调节器或机器)"), List.of("&7Generates +40 J/s 24/7"),
-                5, 1, r(Material.IRON_INGOT, Material.FURNACE, Material.IRON_INGOT, Material.COAL_BLOCK, Material.REDSTONE, Material.COAL_BLOCK, null, null, null), true, 800, 40));
+                List.of("&7全天候每秒稳定产生 +40 J 电能 (可右键直接加煤)"), List.of("&7Generates +40 J/s 24/7 (right-click with coal)"),
+                0, 1, r(Material.IRON_INGOT, Material.FURNACE, Material.IRON_INGOT, Material.COAL_BLOCK, Material.REDSTONE, Material.COAL_BLOCK, null, null, null), true, 800, 40));
 
         // 4. AUTOMATION
         reg(new TechItem("ELECTRIC_FURNACE", TechCategory.AUTOMATION, Material.FURNACE,
@@ -135,7 +135,7 @@ public final class TechRegistry {
         reg(new TechItem("AUTO_COBBLE_MINER", TechCategory.AUTOMATION, Material.OBSERVER,
                 "&b自动刷石矿机", "&bAuto-Cobble Ore Miner",
                 List.of("&7消耗 20 J/s 持续挖掘生成圆石与随机矿物存入相邻箱子"), List.of("&7Consumes 20 J/s to generate cobble & ores into adjacent chest"),
-                8, 1, r(Material.DIAMOND_PICKAXE, Material.REPEATER, Material.OBSERVER, Material.IRON_BLOCK, Material.HOPPER, Material.IRON_BLOCK, null, null, null), true, 600, -20));
+                0, 1, r(Material.DIAMOND_PICKAXE, Material.REPEATER, Material.OBSERVER, Material.IRON_BLOCK, Material.HOPPER, Material.IRON_BLOCK, null, null, null), true, 600, -20));
 
         reg(new TechItem("AUTO_SIEVE", TechCategory.AUTOMATION, Material.HOPPER,
                 "&e全自动筛矿机", "&eAuto-Sieve Machine",
@@ -154,7 +154,7 @@ public final class TechRegistry {
 
         // 5. TOOLS & MAGIC
         reg(new TechItem("GUIDE_BOOK", TechCategory.TOOLS_MAGIC, Material.ENCHANTED_BOOK,
-                "&b⚡ SkyTech 科技引导书", "&b⚡ SkyTech Guide Book",
+                "&bSkyTech 科技引导书", "&bSkyTech Guide Book",
                 List.of("&7右键打开 SkyTech 科技图鉴与研究界面"), List.of("&7Right-click to open SkyTech Guide & Research"),
                 0, 1, r(Material.BOOK, Material.REDSTONE, null, null, null, null, null, null, null), false, 0, 0));
 

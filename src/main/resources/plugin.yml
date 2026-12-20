@@ -3,7 +3,7 @@ version: '${version}'
 main: com.skyblockplus.SkyBlockPlusPlugin
 api-version: '26.3'
 authors: [ SkySuite ]
-description: Unified SkyBlock, SkyTech, Login/QQ-Bind, Lobby/NPC, Crates, ResourceWorld, Economy & Bilingual GUI Plugin for Paper 26.3
+description: Unified SkyBlock, SkyTech, Auth, Lobby/NPC, PvP Arena, Crates, ResourceWorld, Economy & Bilingual GUI Plugin for Paper 26.x
 softdepend: [ Vault, Essentials, PlaceholderAPI ]
 load: POSTWORLD
 

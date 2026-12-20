@@ -61,6 +61,12 @@ public class PvpArenaManager implements Listener {
         loadArenaSpawn();
     }
 
+    public void cleanupExpired() {
+        long now = System.currentTimeMillis();
+        long ttlMs = Math.max(60_000L, config.getPvpKillCooldownSeconds() * 2000L);
+        killCooldowns.entrySet().removeIf(e -> now - e.getValue() > ttlMs);
+    }
+
     public World ensurePvpWorld() {
         String worldName = config.getPvpArenaWorldName();
         World w = Bukkit.getWorld(worldName);
@@ -74,9 +80,9 @@ public class PvpArenaManager implements Listener {
         if (w != null) {
             w.setDifficulty(Difficulty.NORMAL);
             w.setPVP(true);
-            w.setGameRule(GameRule.DO_MOB_SPAWNING, false);
-            w.setGameRule(GameRule.DO_WEATHER_CYCLE, false);
-            w.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, false);
+            w.setGameRule(GameRules.SPAWN_MOBS, false);
+            w.setGameRule(GameRules.ADVANCE_WEATHER, false);
+            w.setGameRule(GameRules.ADVANCE_TIME, false);
             w.setTime(6000L);
         }
         return w;
@@ -204,7 +210,7 @@ public class PvpArenaManager implements Listener {
             player.setFlying(false);
             player.setAllowFlight(false);
         }
-        player.teleport(spawn);
+        if (!player.teleport(spawn)) return;
         if (config.isPvpFairKitEnabled() && !savedInventories.containsKey(player.getUniqueId())) {
             saveAndEquipFairKit(player);
         }
@@ -221,13 +227,67 @@ public class PvpArenaManager implements Listener {
 
     private void saveAndEquipFairKit(Player p) {
         var inv = p.getInventory();
-        savedInventories.put(p.getUniqueId(), new SavedInventory(
-                cloneArray(inv.getStorageContents()),
-                cloneArray(inv.getArmorContents()),
-                inv.getItemInOffHand().clone()
-        ));
+        ItemStack[] storage = cloneArray(inv.getStorageContents());
+        ItemStack[] armor = cloneArray(inv.getArmorContents());
+        ItemStack offhand = inv.getItemInOffHand().clone();
+        if (!persistSavedInventory(p.getUniqueId(), storage, armor, offhand)) {
+            plugin.getLogger().warning("Skipping PvP fair kit for " + p.getName() + " because original inventory could not be persisted.");
+            return;
+        }
+        savedInventories.put(p.getUniqueId(), new SavedInventory(storage, armor, offhand));
         equipFairKitOnly(p);
         lang.sendMessage(p, "messages.pvp-fair-kit-equipped");
+    }
+
+    private boolean persistSavedInventory(UUID uuid, ItemStack[] storage, ItemStack[] armor, ItemStack offhand) {
+        String sB64 = com.skyblockplus.progression.IslandChestManager.serializeItems(storage);
+        String aB64 = com.skyblockplus.progression.IslandChestManager.serializeItems(armor);
+        String oB64 = com.skyblockplus.progression.IslandChestManager.serializeItems(new ItemStack[]{offhand});
+        if (sB64 == null || aB64 == null || oB64 == null) return false;
+        try (PreparedStatement ps = db.getConnection().prepareStatement("""
+                INSERT OR REPLACE INTO pvp_saved_inventories (player_uuid, storage_base64, armor_base64, offhand_base64, saved_at)
+                VALUES (?, ?, ?, ?, ?)
+                """)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, sB64);
+            ps.setString(3, aB64);
+            ps.setString(4, oB64);
+            ps.setLong(5, System.currentTimeMillis());
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to persist PvP inventory backup: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private void deleteSavedInventory(UUID uuid) {
+        try (PreparedStatement ps = db.getConnection().prepareStatement(
+                "DELETE FROM pvp_saved_inventories WHERE player_uuid=?")) {
+            ps.setString(1, uuid.toString());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to delete PvP inventory backup: " + e.getMessage());
+        }
+    }
+
+    private SavedInventory loadSavedInventory(UUID uuid) {
+        try (PreparedStatement ps = db.getConnection().prepareStatement(
+                "SELECT storage_base64, armor_base64, offhand_base64 FROM pvp_saved_inventories WHERE player_uuid=?")) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    ItemStack[] storage = com.skyblockplus.progression.IslandChestManager.deserializeItems(rs.getString("storage_base64"));
+                    ItemStack[] armor = com.skyblockplus.progression.IslandChestManager.deserializeItems(rs.getString("armor_base64"));
+                    ItemStack[] offArr = com.skyblockplus.progression.IslandChestManager.deserializeItems(rs.getString("offhand_base64"));
+                    if (storage != null && armor != null) {
+                        return new SavedInventory(storage, armor, offArr != null && offArr.length > 0 ? offArr[0] : null);
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to load PvP inventory backup: " + e.getMessage());
+        }
+        return null;
     }
 
     private void equipFairKitOnly(Player p) {
@@ -256,12 +316,16 @@ public class PvpArenaManager implements Listener {
 
     public void restoreKitIfActive(Player p) {
         SavedInventory saved = savedInventories.remove(p.getUniqueId());
-        if (saved == null) return;
+        if (saved == null) {
+            saved = loadSavedInventory(p.getUniqueId());
+            if (saved == null) return;
+        }
         var inv = p.getInventory();
         inv.clear();
         inv.setStorageContents(saved.contents());
         inv.setArmorContents(saved.armor());
         inv.setItemInOffHand(saved.offHand());
+        deleteSavedInventory(p.getUniqueId());
         lang.sendMessage(p, "messages.pvp-fair-kit-restored");
     }
 
@@ -343,6 +407,14 @@ public class PvpArenaManager implements Listener {
                 && !p.getWorld().getName().equalsIgnoreCase(config.getPvpArenaWorldName())) {
             restoreKitIfActive(p);
             killStreaks.remove(p.getUniqueId());
+        }
+    }
+
+    @EventHandler
+    public void onJoinRecoverKit(org.bukkit.event.player.PlayerJoinEvent event) {
+        Player p = event.getPlayer();
+        if (!p.getWorld().getName().equalsIgnoreCase(config.getPvpArenaWorldName())) {
+            restoreKitIfActive(p);
         }
     }
 
@@ -477,19 +549,18 @@ public class PvpArenaManager implements Listener {
 
         Player killer = victim.getKiller();
         if (killer != null && !killer.getUniqueId().equals(victim.getUniqueId())) {
-            int streak = recordKill(killer);
-            if (streak == 3 || streak == 5 || (streak >= 10 && streak % 5 == 0)) {
-                for (Player online : Bukkit.getOnlinePlayers()) {
-                    lang.sendMessage(online, "messages.pvp-killstreak-broadcast", killer.getName(), streak);
-                }
-            }
-
             String key = killer.getUniqueId() + ":" + victim.getUniqueId();
             long now = System.currentTimeMillis();
             long cooldownMs = config.getPvpKillCooldownSeconds() * 1000L;
             Long last = killCooldowns.get(key);
             if (last == null || now - last >= cooldownMs) {
                 killCooldowns.put(key, now);
+                int streak = recordKill(killer);
+                if (streak == 3 || streak == 5 || (streak >= 10 && streak % 5 == 0)) {
+                    for (Player online : Bukkit.getOnlinePlayers()) {
+                        lang.sendMessage(online, "messages.pvp-killstreak-broadcast", killer.getName(), streak);
+                    }
+                }
                 double coins = config.getPvpKillRewardCoins();
                 int crystals = config.getPvpKillRewardCrystals();
                 if (coins > 0) plugin.getEconomyManager().depositCoins(killer, coins);

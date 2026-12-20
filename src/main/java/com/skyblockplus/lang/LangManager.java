@@ -34,6 +34,12 @@ public class LangManager {
         reload();
     }
 
+    public void evictPlayer(UUID uuid) {
+        if (uuid != null) {
+            playerLanguages.remove(uuid);
+        }
+    }
+
     public void reload() {
         bundles.clear();
         loadBundle(ZH_CN);

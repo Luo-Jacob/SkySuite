@@ -68,16 +68,50 @@ public class TechMachineManager {
     private record ChunkKey(String world, int cx, int cz) {}
 
     private static final BlockFace[] ADJACENT = {
-            BlockFace.UP, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
+            BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST
     };
 
     private final SkyBlockPlusPlugin plugin;
     private final ConfigManager config;
     private final DatabaseManager db;
     private final TechManager techManager;
+    private record CellKey(String world, int cx, int cz) {}
+
     private final Map<BlockPos, PlacedMachine> machines = new ConcurrentHashMap<>();
     private final Map<ChunkKey, Set<BlockPos>> chunkHoppers = new ConcurrentHashMap<>();
+    private final Map<CellKey, Set<BlockPos>> spatialIndex = new ConcurrentHashMap<>();
     private BukkitTask tickTask;
+
+    private void indexMachine(BlockPos pos) {
+        CellKey key = new CellKey(pos.world(), pos.x() >> 3, pos.z() >> 3);
+        spatialIndex.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(pos);
+    }
+
+    private void unindexMachine(BlockPos pos) {
+        CellKey key = new CellKey(pos.world(), pos.x() >> 3, pos.z() >> 3);
+        Set<BlockPos> set = spatialIndex.get(key);
+        if (set != null) {
+            set.remove(pos);
+            if (set.isEmpty()) spatialIndex.remove(key);
+        }
+    }
+
+    private List<PlacedMachine> getNearbyMachines(BlockPos pos) {
+        int cx = pos.x() >> 3;
+        int cz = pos.z() >> 3;
+        List<PlacedMachine> out = new ArrayList<>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                Set<BlockPos> bucket = spatialIndex.get(new CellKey(pos.world(), cx + dx, cz + dz));
+                if (bucket == null) continue;
+                for (BlockPos bp : bucket) {
+                    PlacedMachine pm = machines.get(bp);
+                    if (pm != null) out.add(pm);
+                }
+            }
+        }
+        return out;
+    }
 
     public TechMachineManager(SkyBlockPlusPlugin plugin, ConfigManager config, DatabaseManager db, TechManager techManager) {
         this.plugin = plugin;
@@ -90,6 +124,7 @@ public class TechMachineManager {
     private void loadMachines() {
         machines.clear();
         chunkHoppers.clear();
+        spatialIndex.clear();
         try (Statement st = db.getConnection().createStatement();
              ResultSet rs = st.executeQuery("SELECT * FROM tech_machines")) {
             while (rs.next()) {
@@ -97,6 +132,7 @@ public class TechMachineManager {
                 PlacedMachine m = new PlacedMachine(pos, rs.getString("tech_id"),
                         UUID.fromString(rs.getString("owner_uuid")), rs.getInt("energy"));
                 machines.put(pos, m);
+                indexMachine(pos);
                 if ("CHUNK_HOPPER".equals(m.getTechId())) {
                     chunkHoppers.computeIfAbsent(new ChunkKey(pos.world(), pos.x() >> 4, pos.z() >> 4),
                             k -> ConcurrentHashMap.newKeySet()).add(pos);
@@ -106,10 +142,15 @@ public class TechMachineManager {
         }
     }
 
+    private static final int SLICE_COUNT = 5;
+    private int currentSlice = 0;
+    private final Map<BlockPos, Integer> fuelTicks = new ConcurrentHashMap<>();
+
     public void startTask() {
-        if (!config.isSkyTechEnabled()) return;
         stopTask();
-        tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickAll, 20L, config.getSkyTechTickIntervalTicks());
+        if (!config.isSkyTechEnabled()) return;
+        long period = Math.max(1L, config.getSkyTechTickIntervalTicks() / SLICE_COUNT);
+        tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickAll, 20L, period);
     }
 
     public void stopTask() {
@@ -124,6 +165,7 @@ public class TechMachineManager {
         BlockPos pos = new BlockPos(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
         PlacedMachine m = new PlacedMachine(pos, item.id(), owner, 0);
         machines.put(pos, m);
+        indexMachine(pos);
         if ("CHUNK_HOPPER".equals(item.id())) {
             chunkHoppers.computeIfAbsent(new ChunkKey(pos.world(), pos.x() >> 4, pos.z() >> 4),
                     k -> ConcurrentHashMap.newKeySet()).add(pos);
@@ -149,6 +191,8 @@ public class TechMachineManager {
         BlockPos pos = new BlockPos(block.getWorld().getName(), block.getX(), block.getY(), block.getZ());
         PlacedMachine removed = machines.remove(pos);
         if (removed != null) {
+            unindexMachine(pos);
+            fuelTicks.remove(pos);
             Set<BlockPos> set = chunkHoppers.get(new ChunkKey(pos.world(), pos.x() >> 4, pos.z() >> 4));
             if (set != null) set.remove(pos);
             try (PreparedStatement ps = db.getConnection().prepareStatement(
@@ -188,13 +232,19 @@ public class TechMachineManager {
     }
 
     private void tickAll() {
-        // 1. Passive player talisman effects
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            applyTalismans(p);
+        int slice = currentSlice;
+        currentSlice = (currentSlice + 1) % SLICE_COUNT;
+
+        // 1. Passive player talisman effects (once per full cycle)
+        if (slice == 0) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                applyTalismans(p);
+            }
         }
 
-        // 2. Generators produce power
+        // 2. Generators produce power (sliced)
         for (PlacedMachine m : machines.values()) {
+            if (Math.floorMod(m.getPos().hashCode(), SLICE_COUNT) != slice) continue;
             if (m.isPaused()) continue;
             TechItem def = TechRegistry.get(m.getTechId());
             if (def == null || def.energyRate() <= 0) continue;
@@ -204,11 +254,18 @@ public class TechMachineManager {
             boolean canProduce = true;
             if (def.id().equals("SOLAR_GENERATOR")) {
                 long time = loc.getWorld().getTime();
-                canProduce = (time < 12500) && loc.getBlock().getLightFromSky() >= 12;
+                canProduce = (time < 12500) && loc.getBlock().getLightFromSky() >= 8;
             } else if (def.id().equals("COAL_GENERATOR") && config.isCoalGeneratorConsumesFuel()) {
-                if (m.incrementTick() % 10 == 1) {
-                    canProduce = consumeCoalFuel(loc.getBlock());
-                    if (!canProduce) continue;
+                int rem = fuelTicks.getOrDefault(m.getPos(), 0);
+                if (rem <= 0) {
+                    if (consumeCoalFuel(loc.getBlock())) {
+                        rem = 10;
+                    } else {
+                        canProduce = false;
+                    }
+                }
+                if (rem > 0) {
+                    fuelTicks.put(m.getPos(), rem - 1);
                 }
             }
             if (canProduce) {
@@ -216,12 +273,17 @@ public class TechMachineManager {
             }
         }
 
-        // 3. Regulators & Capacitors distribute power within 8 blocks (64 distSq)
+        // 3. Regulators & Capacitors distribute power within 8 blocks using spatial index O(N) (sliced)
         for (PlacedMachine m : machines.values()) {
+            if (Math.floorMod(m.getPos().hashCode(), SLICE_COUNT) != slice) continue;
+            if (m.isPaused()) continue;
             if (!m.getTechId().equals("ENERGY_REGULATOR") && !m.getTechId().equals("ENERGY_CAPACITOR")) continue;
+            Location loc = m.getPos().toLocation();
+            if (loc == null || !loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) continue;
             TechItem regDef = TechRegistry.get(m.getTechId());
             if (regDef == null) continue;
-            for (PlacedMachine other : machines.values()) {
+            List<PlacedMachine> nearby = getNearbyMachines(m.getPos());
+            for (PlacedMachine other : nearby) {
                 if (other == m || m.getPos().distSq(other.getPos()) > 64) continue;
                 TechItem otherDef = TechRegistry.get(other.getTechId());
                 if (otherDef == null) continue;
@@ -231,7 +293,7 @@ public class TechMachineManager {
                     m.setEnergy(m.getEnergy() + move);
                 }
             }
-            for (PlacedMachine consumer : machines.values()) {
+            for (PlacedMachine consumer : nearby) {
                 if (consumer == m || m.getPos().distSq(consumer.getPos()) > 64) continue;
                 TechItem cDef = TechRegistry.get(consumer.getTechId());
                 if (cDef == null || cDef.energyRate() >= 0) continue;
@@ -243,8 +305,9 @@ public class TechMachineManager {
             }
         }
 
-        // 4. Direct generator -> adjacent machine transfer & consumer execution
+        // 4. Direct generator -> adjacent machine transfer & consumer execution (spatial index, sliced)
         for (PlacedMachine m : machines.values()) {
+            if (Math.floorMod(m.getPos().hashCode(), SLICE_COUNT) != slice) continue;
             if (m.isPaused()) continue;
             TechItem def = TechRegistry.get(m.getTechId());
             if (def == null || def.energyRate() >= 0) continue;
@@ -253,17 +316,18 @@ public class TechMachineManager {
 
             int need = Math.abs(def.energyRate());
             if (m.getEnergy() < need) {
-                // Pull directly from nearby generators within 4 blocks
-                for (PlacedMachine gen : machines.values()) {
+                // Pull directly from nearby active generators within 8 blocks (no regulator required)
+                for (PlacedMachine gen : getNearbyMachines(m.getPos())) {
+                    if (gen.isPaused()) continue;
                     TechItem gDef = TechRegistry.get(gen.getTechId());
-                    if (gDef != null && gDef.energyRate() > 0 && gen.getEnergy() > 0 && m.getPos().distSq(gen.getPos()) <= 16) {
+                    if (gDef != null && gDef.energyRate() > 0 && gen.getEnergy() > 0 && m.getPos().distSq(gen.getPos()) <= 64) {
                         int pull = Math.min(gen.getEnergy(), def.energyCapacity() - m.getEnergy());
                         gen.setEnergy(gen.getEnergy() - pull);
                         m.setEnergy(m.getEnergy() + pull);
                     }
                 }
             }
-            if (m.getEnergy() >= need) {
+            if (m.getEnergy() >= need && hasAdjacentContainer(loc.getBlock())) {
                 m.setEnergy(m.getEnergy() - need);
                 if (m.incrementTick() % 3 == 0) {
                     runMachineCycle(loc.getBlock(), def);
@@ -271,13 +335,15 @@ public class TechMachineManager {
             }
         }
 
-        // 5. Auto-Sell Chests periodically sell their own contents to market
+        // 5. Auto-Sell Chests periodically sell their own contents to market (sliced)
         for (PlacedMachine m : machines.values()) {
+            if (Math.floorMod(m.getPos().hashCode(), SLICE_COUNT) != slice) continue;
             if (m.isPaused() || !"AUTO_SELL_CHEST".equals(m.getTechId())) continue;
             if (m.incrementTick() % 5 != 0) continue;
             Location loc = m.getPos().toLocation();
             if (loc == null || !loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4)) continue;
-            if (loc.getBlock().getState() instanceof Container c && plugin.getMarketManager() != null) {
+            if (loc.getBlock().getState() instanceof Container c && plugin.getMarketManager() != null
+                    && config.isMarketEnabled()) {
                 var res = plugin.getMarketManager().sellInventoryContents(c.getInventory(), 1.0);
                 if (res.totalEarned() > 0 && plugin.getEconomyManager() != null) {
                     plugin.getEconomyManager().depositCoins(Bukkit.getOfflinePlayer(m.getOwnerUuid()), res.totalEarned());
@@ -302,14 +368,15 @@ public class TechMachineManager {
             }
             case "AUTO_SIEVE" -> {
                 int roll = ThreadLocalRandom.current().nextInt(100);
-                Material drop = roll < 35 ? Material.IRON_NUGGET
-                        : roll < 60 ? Material.GOLD_NUGGET
-                        : roll < 80 ? Material.REDSTONE
-                        : roll < 93 ? Material.LAPIS_LAZULI
+                Material drop = roll < 40 ? Material.IRON_NUGGET
+                        : roll < 68 ? Material.GOLD_NUGGET
+                        : roll < 86 ? Material.REDSTONE
+                        : roll < 98 ? Material.LAPIS_LAZULI
                         : Material.DIAMOND;
                 adj.addItem(new ItemStack(drop, 1));
             }
             case "ELECTRIC_FURNACE" -> {
+                if (adj.firstEmpty() == -1) return;
                 for (int i = 0; i < adj.getSize(); i++) {
                     ItemStack s = adj.getItem(i);
                     if (s == null || s.getType().isAir()) continue;
@@ -329,6 +396,7 @@ public class TechMachineManager {
                 }
             }
             case "ELECTRIC_GRINDER" -> {
+                if (adj.firstEmpty() == -1) return;
                 for (int i = 0; i < adj.getSize(); i++) {
                     ItemStack s = adj.getItem(i);
                     if (s == null || s.getType().isAir()) continue;
@@ -366,10 +434,34 @@ public class TechMachineManager {
         return false;
     }
 
+    public void addFuel(BlockPos pos, int ticks) {
+        fuelTicks.merge(pos, ticks, Integer::sum);
+    }
+
+    public int getFuelTicks(BlockPos pos) {
+        return fuelTicks.getOrDefault(pos, 0);
+    }
+
+    public boolean hasAdjacentContainer(Block block) {
+        return findAdjacentChest(block) != null;
+    }
+
+    public int countNearbyGenerators(BlockPos pos) {
+        int count = 0;
+        for (PlacedMachine other : getNearbyMachines(pos)) {
+            if (other.getPos().equals(pos) || pos.distSq(other.getPos()) > 64) continue;
+            TechItem def = TechRegistry.get(other.getTechId());
+            if (def != null && (def.energyRate() > 0 || "ENERGY_REGULATOR".equals(def.id()) || "ENERGY_CAPACITOR".equals(def.id()))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private Inventory findAdjacentChest(Block block) {
         for (BlockFace face : ADJACENT) {
             Block rel = block.getRelative(face);
-            if (rel.getState() instanceof Container c) {
+            if (rel.getState(false) instanceof Container c) {
                 return c.getInventory();
             }
         }

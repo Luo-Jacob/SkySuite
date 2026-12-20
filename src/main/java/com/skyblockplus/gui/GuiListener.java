@@ -113,7 +113,8 @@ public class GuiListener implements Listener {
             }
             Consumer<InventoryClickEvent> action = holder.getAction(event.getRawSlot());
             if (action != null) {
-                if (config.isPlaySounds()) {
+                if (config.isPlaySounds()
+                        && (plugin.getPlayerPrefsManager() == null || plugin.getPlayerPrefsManager().get(player.getUniqueId()).playSounds)) {
                     player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.5f, 1.15f);
                 }
                 action.accept(event);
@@ -149,7 +150,6 @@ public class GuiListener implements Listener {
         if (!isMenuItem(event.getItem())) return;
         Player p = event.getPlayer();
         if (plugin.getAuthManager() != null && !plugin.getAuthManager().isAuthenticated(p)) return;
-        if (plugin.getQqBindManager() != null && plugin.getQqBindManager().isWaitingInLobby(p.getUniqueId())) return;
         event.setCancelled(true);
         if (plugin.getGuiManager() != null) {
             plugin.getGuiManager().openHub(p);
@@ -162,8 +162,7 @@ public class GuiListener implements Listener {
             event.setCancelled(true);
             Player p = event.getPlayer();
             if (plugin.getGuiManager() != null
-                    && (plugin.getAuthManager() == null || plugin.getAuthManager().isAuthenticated(p))
-                    && (plugin.getQqBindManager() == null || !plugin.getQqBindManager().isWaitingInLobby(p.getUniqueId()))) {
+                    && (plugin.getAuthManager() == null || plugin.getAuthManager().isAuthenticated(p))) {
                 plugin.getGuiManager().openHub(p);
             }
         }

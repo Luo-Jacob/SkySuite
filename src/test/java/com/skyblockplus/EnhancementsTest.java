@@ -150,11 +150,13 @@ class EnhancementsTest {
     @Test
     void randomLootIsVariedTemplatesUpdatedAndNineGridMatches() {
         var templates = java.util.Arrays.stream(com.skyblockplus.island.IslandTemplate.values()).map(Enum::name).toList();
-        assertEquals(4, templates.size());
+        assertEquals(6, templates.size());
         assertTrue(templates.contains("CLASSIC_OAK"));
         assertTrue(templates.contains("ONE_BLOCK"));
         assertTrue(templates.contains("RANDOM_BLOCK"));
         assertTrue(templates.contains("NINE_SELECT_ONE"));
+        assertTrue(templates.contains("CHERRY_BLOSSOM"));
+        assertTrue(templates.contains("BAMBOO_PANDA"));
         assertFalse(templates.contains("DESERT_OASIS"));
         assertFalse(templates.contains("TAIGA_PINE"));
         assertEquals(com.skyblockplus.island.IslandTemplate.CLASSIC_OAK,

@@ -64,33 +64,42 @@ public class AuctionManager {
 
     public synchronized void settleExpiredListings() {
         long now = System.currentTimeMillis();
-        List<Integer> settledIds = new ArrayList<>();
+        List<AuctionListing> expired = new ArrayList<>();
         try (PreparedStatement ps = db.getConnection().prepareStatement(
                 "SELECT * FROM auctions WHERE expires_at <= ?")) {
             ps.setLong(1, now);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    int id = rs.getInt("id");
-                    UUID sellerUuid = UUID.fromString(rs.getString("seller_uuid"));
-                    String base64 = rs.getString("item_base64");
-                    double currentBid = rs.getDouble("current_bid");
-                    String bidderStr = rs.getString("highest_bidder_uuid");
-
-                    if (bidderStr != null && !bidderStr.isBlank()) {
-                        UUID winnerUuid = UUID.fromString(bidderStr);
-                        double net = Math.round(currentBid * (1.0 - config.getAuctionTaxRate()) * 100.0) / 100.0;
-                        economy.depositCoins(Bukkit.getOfflinePlayer(sellerUuid), net);
-                        insertClaim(winnerUuid, base64, "Auction Won");
-                    } else {
-                        insertClaim(sellerUuid, base64, "Expired Return");
-                    }
-                    settledIds.add(id);
+                    ItemStack[] items = IslandChestManager.deserializeItems(rs.getString("item_base64"));
+                    ItemStack item = (items != null && items.length > 0) ? items[0] : null;
+                    String hbStr = rs.getString("highest_bidder_uuid");
+                    expired.add(new AuctionListing(
+                            rs.getInt("id"),
+                            UUID.fromString(rs.getString("seller_uuid")),
+                            rs.getString("seller_name"),
+                            item,
+                            rs.getDouble("current_bid"),
+                            rs.getDouble("buy_now"),
+                            hbStr != null && !hbStr.isBlank() ? UUID.fromString(hbStr) : null,
+                            rs.getString("highest_bidder_name"),
+                            rs.getLong("expires_at")
+                    ));
                 }
             }
-        } catch (SQLException ignored) {
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to query expired auctions: " + e.getMessage());
+            return;
         }
-        for (int id : settledIds) {
-            deleteListing(id);
+        for (AuctionListing l : expired) {
+            if (!deleteListingAtomic(l.id())) continue;
+            String base64 = l.item() != null ? IslandChestManager.serializeItems(new ItemStack[]{l.item()}) : null;
+            if (l.highestBidderUuid() != null) {
+                double net = Math.round(l.currentBid() * (1.0 - config.getAuctionTaxRate()) * 100.0) / 100.0;
+                if (net > 0) economy.depositCoins(Bukkit.getOfflinePlayer(l.sellerUuid()), net);
+                if (base64 != null) insertClaim(l.highestBidderUuid(), base64, "Auction Won");
+            } else if (base64 != null) {
+                insertClaim(l.sellerUuid(), base64, "Expired Return");
+            }
         }
     }
 
@@ -129,7 +138,7 @@ public class AuctionManager {
         return list;
     }
 
-    public boolean claimItem(Player player, PendingClaim claim) {
+    public synchronized boolean claimItem(Player player, PendingClaim claim) {
         try (PreparedStatement ps = db.getConnection().prepareStatement(
                 "DELETE FROM auction_claims WHERE id=? AND player_uuid=?")) {
             ps.setInt(1, claim.id());
@@ -175,13 +184,14 @@ public class AuctionManager {
         return list;
     }
 
-    public boolean listHandItem(Player player, double startPrice, double buyNow) {
-        if (!config.isAuctionEnabled() || startPrice <= 0) {
+    public synchronized boolean listHandItem(Player player, double startPrice, double buyNow) {
+        if (!config.isAuctionEnabled() || !Double.isFinite(startPrice) || startPrice < 0.01
+                || !Double.isFinite(buyNow) || buyNow < 0 || (buyNow > 0 && buyNow < startPrice)) {
             lang.sendMessage(player, "messages.invalid-number");
             return false;
         }
         ItemStack hand = player.getInventory().getItemInMainHand();
-        if (hand.getType().isAir()) {
+        if (hand.getType().isAir() || (plugin.getGuiListener() != null && plugin.getGuiListener().isMenuItem(hand))) {
             lang.sendMessage(player, "messages.auction-sell-usage");
             return false;
         }
@@ -191,9 +201,9 @@ public class AuctionManager {
         }
         String base64 = IslandChestManager.serializeItems(new ItemStack[]{hand.clone()});
         if (base64 == null) return false;
-        player.getInventory().setItemInMainHand(null);
 
         long expires = System.currentTimeMillis() + config.getAuctionDurationHours() * 3600_000L;
+        int inserted = 0;
         try (PreparedStatement ps = db.getConnection().prepareStatement("""
                 INSERT INTO auctions (seller_uuid, seller_name, item_base64, current_bid, buy_now, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -201,56 +211,87 @@ public class AuctionManager {
             ps.setString(1, player.getUniqueId().toString());
             ps.setString(2, player.getName());
             ps.setString(3, base64);
-            ps.setDouble(4, startPrice);
-            ps.setDouble(5, Math.max(0, buyNow));
+            ps.setDouble(4, Math.round(startPrice * 100.0) / 100.0);
+            ps.setDouble(5, buyNow > 0 ? Math.round(buyNow * 100.0) / 100.0 : 0.0);
             ps.setLong(6, expires);
-            ps.executeUpdate();
-        } catch (SQLException ignored) {
+            inserted = ps.executeUpdate();
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to list auction item for " + player.getName() + ": " + e.getMessage());
+            return false;
         }
+        if (inserted <= 0) return false;
+        player.getInventory().setItemInMainHand(null);
         lang.sendMessage(player, "messages.auction-listed", startPrice);
         return true;
     }
 
-    public boolean placeBid(Player player, AuctionListing listing) {
+    public synchronized boolean placeBid(Player player, AuctionListing listing) {
+        if (!config.isAuctionEnabled()) return false;
         if (listing.sellerUuid().equals(player.getUniqueId())) return false;
-        double inc = Math.max(config.getAuctionMinBidIncrementFlat(),
-                listing.currentBid() * config.getAuctionMinBidIncrementPercent());
-        double nextBid = Math.round((listing.currentBid() + inc) * 100.0) / 100.0;
+        AuctionListing fresh = getListingById(listing.id());
+        if (fresh == null || fresh.expiresAt() <= System.currentTimeMillis()) return false;
+        if (fresh.highestBidderUuid() != null && fresh.highestBidderUuid().equals(player.getUniqueId())) return false;
+        double nextBid;
+        if (fresh.highestBidderUuid() == null) {
+            nextBid = Math.round(fresh.currentBid() * 100.0) / 100.0;
+        } else {
+            double inc = Math.max(config.getAuctionMinBidIncrementFlat(),
+                    fresh.currentBid() * config.getAuctionMinBidIncrementPercent());
+            nextBid = Math.round((fresh.currentBid() + inc) * 100.0) / 100.0;
+        }
+        if (fresh.buyNow() > 0 && nextBid >= fresh.buyNow()) {
+            return buyNow(player, fresh);
+        }
+        if (!Double.isFinite(nextBid) || nextBid < 0.01 || (fresh.highestBidderUuid() != null && nextBid <= fresh.currentBid())) return false;
         if (!economy.withdrawCoins(player, nextBid)) {
             lang.sendMessage(player, "messages.not-enough-coins", nextBid);
             return false;
         }
-        if (listing.highestBidderUuid() != null) {
-            economy.depositCoins(Bukkit.getOfflinePlayer(listing.highestBidderUuid()), listing.currentBid());
-        }
+        int updated = 0;
         try (PreparedStatement ps = db.getConnection().prepareStatement(
-                "UPDATE auctions SET current_bid=?, highest_bidder_uuid=?, highest_bidder_name=? WHERE id=?")) {
+                "UPDATE auctions SET current_bid=?, highest_bidder_uuid=?, highest_bidder_name=? WHERE id=? AND current_bid=?")) {
             ps.setDouble(1, nextBid);
             ps.setString(2, player.getUniqueId().toString());
             ps.setString(3, player.getName());
-            ps.setInt(4, listing.id());
-            ps.executeUpdate();
+            ps.setInt(4, fresh.id());
+            ps.setDouble(5, fresh.currentBid());
+            updated = ps.executeUpdate();
         } catch (SQLException ignored) {
+        }
+        if (updated <= 0) {
+            economy.depositCoins(player, nextBid);
+            return false;
+        }
+        if (fresh.highestBidderUuid() != null) {
+            economy.depositCoins(Bukkit.getOfflinePlayer(fresh.highestBidderUuid()), fresh.currentBid());
         }
         lang.sendMessage(player, "messages.auction-bid", nextBid);
         return true;
     }
 
-    public boolean buyNow(Player player, AuctionListing listing) {
+    public synchronized boolean buyNow(Player player, AuctionListing listing) {
+        if (!config.isAuctionEnabled()) return false;
         if (listing.sellerUuid().equals(player.getUniqueId())) return false;
-        double price = listing.buyNow() > 0 ? listing.buyNow() : listing.currentBid();
+        AuctionListing fresh = getListingById(listing.id());
+        if (fresh == null || fresh.expiresAt() <= System.currentTimeMillis()) return false;
+        if (fresh.buyNow() <= 0) return false;
+        double price = fresh.buyNow();
+        if (!Double.isFinite(price) || price < 0.01) return false;
         if (!economy.withdrawCoins(player, price)) {
             lang.sendMessage(player, "messages.not-enough-coins", price);
             return false;
         }
-        if (listing.highestBidderUuid() != null) {
-            economy.depositCoins(Bukkit.getOfflinePlayer(listing.highestBidderUuid()), listing.currentBid());
+        if (!deleteListingAtomic(fresh.id())) {
+            economy.depositCoins(player, price);
+            return false;
+        }
+        if (fresh.highestBidderUuid() != null) {
+            economy.depositCoins(Bukkit.getOfflinePlayer(fresh.highestBidderUuid()), fresh.currentBid());
         }
         double net = Math.round(price * (1.0 - config.getAuctionTaxRate()) * 100.0) / 100.0;
-        economy.depositCoins(Bukkit.getOfflinePlayer(listing.sellerUuid()), net);
+        economy.depositCoins(Bukkit.getOfflinePlayer(fresh.sellerUuid()), net);
 
-        deleteListing(listing.id());
-        Map<Integer, ItemStack> left = player.getInventory().addItem(listing.item());
+        Map<Integer, ItemStack> left = player.getInventory().addItem(fresh.item());
         for (ItemStack rem : left.values()) {
             player.getWorld().dropItemNaturally(player.getLocation(), rem);
         }
@@ -258,15 +299,17 @@ public class AuctionManager {
         return true;
     }
 
-    public boolean cancelListing(Player player, AuctionListing listing) {
-        if (!listing.sellerUuid().equals(player.getUniqueId()) && !player.hasPermission("skyblockplus.admin")) {
+    public synchronized boolean cancelListing(Player player, AuctionListing listing) {
+        AuctionListing fresh = getListingById(listing.id());
+        if (fresh == null) return false;
+        if (!fresh.sellerUuid().equals(player.getUniqueId()) && !player.hasPermission("skyblockplus.admin")) {
             return false;
         }
-        if (listing.highestBidderUuid() != null) {
-            economy.depositCoins(Bukkit.getOfflinePlayer(listing.highestBidderUuid()), listing.currentBid());
+        if (!deleteListingAtomic(fresh.id())) return false;
+        if (fresh.highestBidderUuid() != null) {
+            economy.depositCoins(Bukkit.getOfflinePlayer(fresh.highestBidderUuid()), fresh.currentBid());
         }
-        deleteListing(listing.id());
-        Map<Integer, ItemStack> left = player.getInventory().addItem(listing.item());
+        Map<Integer, ItemStack> left = player.getInventory().addItem(fresh.item());
         for (ItemStack rem : left.values()) {
             player.getWorld().dropItemNaturally(player.getLocation(), rem);
         }
@@ -274,11 +317,42 @@ public class AuctionManager {
         return true;
     }
 
-    private void deleteListing(int id) {
-        try (PreparedStatement ps = db.getConnection().prepareStatement("DELETE FROM auctions WHERE id=?")) {
+    private AuctionListing getListingById(int id) {
+        try (PreparedStatement ps = db.getConnection().prepareStatement("SELECT * FROM auctions WHERE id=?")) {
             ps.setInt(1, id);
-            ps.executeUpdate();
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    ItemStack[] items = IslandChestManager.deserializeItems(rs.getString("item_base64"));
+                    if (items == null || items.length == 0 || items[0] == null) return null;
+                    String hbStr = rs.getString("highest_bidder_uuid");
+                    return new AuctionListing(
+                            rs.getInt("id"),
+                            UUID.fromString(rs.getString("seller_uuid")),
+                            rs.getString("seller_name"),
+                            items[0],
+                            rs.getDouble("current_bid"),
+                            rs.getDouble("buy_now"),
+                            hbStr != null ? UUID.fromString(hbStr) : null,
+                            rs.getString("highest_bidder_name"),
+                            rs.getLong("expires_at")
+                    );
+                }
+            }
         } catch (SQLException ignored) {
         }
+        return null;
+    }
+
+    private boolean deleteListingAtomic(int id) {
+        try (PreparedStatement ps = db.getConnection().prepareStatement("DELETE FROM auctions WHERE id=?")) {
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException ignored) {
+            return false;
+        }
+    }
+
+    private void deleteListing(int id) {
+        deleteListingAtomic(id);
     }
 }

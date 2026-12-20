@@ -2,8 +2,6 @@ package com.skyblockplus;
 
 import com.skyblockplus.auth.AuthListener;
 import com.skyblockplus.auth.AuthManager;
-import com.skyblockplus.auth.OneBotWebhookServer;
-import com.skyblockplus.auth.QQBindManager;
 import com.skyblockplus.command.*;
 import com.skyblockplus.config.ConfigManager;
 import com.skyblockplus.enchants.CustomEnchantListener;
@@ -42,8 +40,6 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
     private LangManager langManager;
     private DatabaseManager databaseManager;
     private AuthManager authManager;
-    private QQBindManager qqBindManager;
-    private OneBotWebhookServer oneBotWebhookServer;
     private LobbyManager lobbyManager;
     private NpcManager npcManager;
     private CrateManager crateManager;
@@ -73,6 +69,15 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
     private AuthListener authListener;
     private PerformanceManager performanceManager;
     private AfkManager afkManager;
+    private PlayerPrefsManager playerPrefsManager;
+    private ChestShopManager chestShopManager;
+    private RedPacketManager redPacketManager;
+    private com.skyblockplus.island.IslandSnapshotManager islandSnapshotManager;
+    private com.skyblockplus.gameplay.MobStackManager mobStackManager;
+    private com.skyblockplus.gameplay.MinionManager minionManager;
+    private com.skyblockplus.gameplay.WorldBossManager worldBossManager;
+    private com.skyblockplus.gameplay.FishingCodexManager fishingCodexManager;
+    private com.skyblockplus.gameplay.AchievementManager achievementManager;
     private BukkitTask backupTask;
 
     @Override
@@ -90,8 +95,6 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
         }
 
         this.authManager = new AuthManager(this, configManager, langManager, databaseManager);
-        this.qqBindManager = new QQBindManager(configManager, databaseManager);
-        this.oneBotWebhookServer = new OneBotWebhookServer(configManager, qqBindManager, getLogger());
         this.lobbyManager = new LobbyManager(this, configManager, langManager, databaseManager);
         this.npcManager = new NpcManager(this, langManager, databaseManager);
         this.crateManager = new CrateManager(this, configManager, langManager, databaseManager);
@@ -126,15 +129,18 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
         this.customEnchantListener = new CustomEnchantListener(this, customEnchantManager);
         this.guiManager = new GuiManager(this, configManager, langManager);
         this.guiListener = new GuiListener(this, configManager);
-        this.authListener = new AuthListener(this, configManager, langManager, authManager, qqBindManager);
+        this.authListener = new AuthListener(this, configManager, langManager, authManager);
         this.performanceManager = new PerformanceManager(this, configManager, langManager);
         this.afkManager = new AfkManager(this, configManager, langManager);
-
-        this.qqBindManager.setOnBoundCallback(uuid -> {
-            if (isEnabled()) {
-                Bukkit.getScheduler().runTask(this, () -> authListener.onQqBoundOnline(uuid));
-            }
-        });
+        this.playerPrefsManager = new PlayerPrefsManager(databaseManager);
+        this.chestShopManager = new ChestShopManager(this, langManager);
+        this.redPacketManager = new RedPacketManager(this, langManager, economyManager);
+        this.islandSnapshotManager = new com.skyblockplus.island.IslandSnapshotManager(this, configManager);
+        this.mobStackManager = new com.skyblockplus.gameplay.MobStackManager(this);
+        this.minionManager = new com.skyblockplus.gameplay.MinionManager(this, langManager, databaseManager);
+        this.worldBossManager = new com.skyblockplus.gameplay.WorldBossManager(this, langManager);
+        this.fishingCodexManager = new com.skyblockplus.gameplay.FishingCodexManager(this, langManager);
+        this.achievementManager = new com.skyblockplus.gameplay.AchievementManager(this, langManager, databaseManager);
 
         var pm = getServer().getPluginManager();
         pm.registerEvents(authListener, this);
@@ -146,6 +152,13 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
         pm.registerEvents(guiListener, this);
         pm.registerEvents(performanceManager, this);
         pm.registerEvents(afkManager, this);
+        pm.registerEvents(scoreboardManager, this);
+        pm.registerEvents(playerPrefsManager, this);
+        pm.registerEvents(chestShopManager, this);
+        pm.registerEvents(mobStackManager, this);
+        pm.registerEvents(minionManager, this);
+        pm.registerEvents(worldBossManager, this);
+        pm.registerEvents(fishingCodexManager, this);
         pm.registerEvents(new IslandProtectionListener(this, configManager, langManager, islandManager), this);
         pm.registerEvents(new OneBlockListener(this, configManager, langManager, islandManager), this);
         pm.registerEvents(new SkillListener(this, skillManager), this);
@@ -159,19 +172,19 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
         registerCommands();
         UtilityCommands.registerCompatCommands(this, configManager, langManager);
 
-        this.oneBotWebhookServer.start();
         this.auctionManager.startTask();
         this.techMachineManager.startTask();
         this.customEnchantListener.startArmorTask();
         this.scoreboardManager.start();
         this.performanceManager.startTask();
         this.afkManager.startTask();
+        this.minionManager.start();
         scheduleBackupTask();
         if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
             new com.skyblockplus.hook.SkyBlockPlaceholderExpansion(this).register();
             getLogger().info("Registered PlaceholderAPI expansion: %skyblockplus_*%");
         }
-        getLogger().info("SkySuite v" + getPluginMeta().getVersion() + " enabled (Paper 26.3 / Bilingual zh_CN+en).");
+        getLogger().info("SkySuite v" + getPluginMeta().getVersion() + " enabled (Paper 26.x / Modular Config / Bilingual zh_CN+en).");
     }
 
     private void migrateLegacyDataFolder() {
@@ -257,7 +270,6 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
         marketManager.reload();
         crateManager.reload();
         economyManager.hookVault();
-        oneBotWebhookServer.start();
         auctionManager.startTask();
         scoreboardManager.start();
         techMachineManager.startTask();
@@ -270,7 +282,6 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (pvpArenaManager != null) pvpArenaManager.restoreAllKits();
-        if (oneBotWebhookServer != null) oneBotWebhookServer.stop();
         if (auctionManager != null) auctionManager.stopTask();
         if (customEnchantListener != null) customEnchantListener.stopArmorTask();
         if (resourceWorldManager != null) resourceWorldManager.stop();
@@ -278,8 +289,12 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
         if (techMachineManager != null) techMachineManager.stopTask();
         if (performanceManager != null) performanceManager.stopTask();
         if (afkManager != null) afkManager.stopTask();
+        if (minionManager != null) minionManager.stop();
+        if (worldBossManager != null) worldBossManager.cleanup();
+        if (redPacketManager != null) redPacketManager.refundAllActive();
         if (backupTask != null) backupTask.cancel();
         if (islandChestManager != null) islandChestManager.saveAll();
+        if (islandManager != null) islandManager.flushDirtyOneBlockCounts();
         if (databaseManager != null) databaseManager.close();
     }
 
@@ -287,8 +302,6 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
     public LangManager getLangManager() { return langManager; }
     public DatabaseManager getDatabaseManager() { return databaseManager; }
     public AuthManager getAuthManager() { return authManager; }
-    public QQBindManager getQqBindManager() { return qqBindManager; }
-    public OneBotWebhookServer getOneBotWebhookServer() { return oneBotWebhookServer; }
     public LobbyManager getLobbyManager() { return lobbyManager; }
     public NpcManager getNpcManager() { return npcManager; }
     public CrateManager getCrateManager() { return crateManager; }
@@ -316,4 +329,13 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
     public GuiListener getGuiListener() { return guiListener; }
     public PerformanceManager getPerformanceManager() { return performanceManager; }
     public AfkManager getAfkManager() { return afkManager; }
+    public PlayerPrefsManager getPlayerPrefsManager() { return playerPrefsManager; }
+    public ChestShopManager getChestShopManager() { return chestShopManager; }
+    public RedPacketManager getRedPacketManager() { return redPacketManager; }
+    public com.skyblockplus.island.IslandSnapshotManager getIslandSnapshotManager() { return islandSnapshotManager; }
+    public com.skyblockplus.gameplay.MobStackManager getMobStackManager() { return mobStackManager; }
+    public com.skyblockplus.gameplay.MinionManager getMinionManager() { return minionManager; }
+    public com.skyblockplus.gameplay.WorldBossManager getWorldBossManager() { return worldBossManager; }
+    public com.skyblockplus.gameplay.FishingCodexManager getFishingCodexManager() { return fishingCodexManager; }
+    public com.skyblockplus.gameplay.AchievementManager getAchievementManager() { return achievementManager; }
 }

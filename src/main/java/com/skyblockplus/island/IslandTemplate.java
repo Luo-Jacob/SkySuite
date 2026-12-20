@@ -15,7 +15,9 @@ public enum IslandTemplate {
     CLASSIC_OAK(Material.OAK_SAPLING, "templates.classic-name", "templates.classic-lore"),
     ONE_BLOCK(Material.GRASS_BLOCK, "templates.oneblock-name", "templates.oneblock-lore"),
     RANDOM_BLOCK(Material.DEEPSLATE_DIAMOND_ORE, "templates.randomblock-name", "templates.randomblock-lore"),
-    NINE_SELECT_ONE(Material.CRAFTING_TABLE, "templates.nineselect-name", "templates.nineselect-lore");
+    NINE_SELECT_ONE(Material.CRAFTING_TABLE, "templates.nineselect-name", "templates.nineselect-lore"),
+    CHERRY_BLOSSOM(Material.CHERRY_SAPLING, "templates.cherry-name", "templates.cherry-lore"),
+    BAMBOO_PANDA(Material.BAMBOO, "templates.bamboo-name", "templates.bamboo-lore");
 
     private final Material icon;
     private final String nameKey;
@@ -55,7 +57,46 @@ public enum IslandTemplate {
             case ONE_BLOCK -> generateOneBlock(world, cx, cy, cz, optionalTechGuide);
             case RANDOM_BLOCK -> generateRandomBlock(world, cx, cy, cz, optionalTechGuide);
             case NINE_SELECT_ONE -> generateNineSelectOne(world, cx, cy, cz, optionalTechGuide);
+            case CHERRY_BLOSSOM -> generateCherryBlossom(world, cx, cy, cz, optionalTechGuide);
+            case BAMBOO_PANDA -> generateBambooPanda(world, cx, cy, cz, optionalTechGuide);
         };
+    }
+
+    private Location generateCherryBlossom(World world, int cx, int cy, int cz, ItemStack guide) {
+        for (int x = cx - 3; x <= cx + 3; x++) {
+            for (int z = cz - 3; z <= cz + 3; z++) {
+                if (x * 0 + (x - cx) * (x - cx) + (z - cz) * (z - cz) <= 10) {
+                    world.getBlockAt(x, cy - 2, z).setType(Material.DIRT, false);
+                    world.getBlockAt(x, cy - 1, z).setType(Material.DIRT, false);
+                    world.getBlockAt(x, cy, z).setType(Material.GRASS_BLOCK, false);
+                }
+            }
+        }
+        world.getBlockAt(cx, cy - 3, cz).setType(Material.BEDROCK, false);
+        world.getBlockAt(cx + 2, cy, cz + 2).setType(Material.WATER, false);
+        world.getBlockAt(cx - 2, cy + 1, cz).setType(Material.PINK_PETALS, false);
+        world.generateTree(new Location(world, cx + 2, cy + 1, cz - 1), TreeType.CHERRY);
+        placeStarterChest(world.getBlockAt(cx - 1, cy + 1, cz + 2), BlockFace.NORTH, guide,
+                new ItemStack(Material.CHERRY_SAPLING, 2), new ItemStack(Material.BONE_MEAL, 6));
+        return new Location(world, cx + 0.5, cy + 1.1, cz + 0.5, 0f, 0f);
+    }
+
+    private Location generateBambooPanda(World world, int cx, int cy, int cz, ItemStack guide) {
+        for (int x = cx - 3; x <= cx + 3; x++) {
+            for (int z = cz - 3; z <= cz + 3; z++) {
+                world.getBlockAt(x, cy - 2, z).setType(Material.DIRT, false);
+                world.getBlockAt(x, cy - 1, z).setType(Material.PODZOL, false);
+                world.getBlockAt(x, cy, z).setType(Material.GRASS_BLOCK, false);
+            }
+        }
+        world.getBlockAt(cx, cy - 3, cz).setType(Material.BEDROCK, false);
+        world.getBlockAt(cx + 2, cy + 1, cz + 2).setType(Material.BAMBOO, false);
+        world.getBlockAt(cx + 2, cy + 2, cz + 2).setType(Material.BAMBOO, false);
+        world.getBlockAt(cx + 2, cy + 3, cz + 2).setType(Material.BAMBOO, false);
+        world.getBlockAt(cx - 2, cy, cz - 2).setType(Material.WATER, false);
+        placeStarterChest(world.getBlockAt(cx - 1, cy + 1, cz + 2), BlockFace.NORTH, guide,
+                new ItemStack(Material.BAMBOO, 4), new ItemStack(Material.MELON_SEEDS, 4));
+        return new Location(world, cx + 0.5, cy + 1.1, cz + 0.5, 0f, 0f);
     }
 
     private void clearArea(World world, int cx, int cy, int cz, int radius) {
