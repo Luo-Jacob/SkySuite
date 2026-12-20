@@ -77,6 +77,7 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        migrateLegacyDataFolder();
         this.configManager = new ConfigManager(this);
         this.langManager = new LangManager(this, configManager);
         this.databaseManager = new DatabaseManager(new File(getDataFolder(), "skyblockplus.db"), getLogger());
@@ -170,7 +171,22 @@ public class SkyBlockPlusPlugin extends JavaPlugin {
             new com.skyblockplus.hook.SkyBlockPlaceholderExpansion(this).register();
             getLogger().info("Registered PlaceholderAPI expansion: %skyblockplus_*%");
         }
-        getLogger().info("SkyBlock+ v" + getPluginMeta().getVersion() + " enabled (Paper 26.3 / Bilingual zh_CN+en).");
+        getLogger().info("SkySuite v" + getPluginMeta().getVersion() + " enabled (Paper 26.3 / Bilingual zh_CN+en).");
+    }
+
+    private void migrateLegacyDataFolder() {
+        File dataFolder = getDataFolder();
+        if (dataFolder.exists()) return;
+        File parent = dataFolder.getParentFile();
+        if (parent == null) return;
+        File legacy = new File(parent, "SkyBlockPlus");
+        if (legacy.isDirectory()) {
+            if (legacy.renameTo(dataFolder)) {
+                getLogger().info("Migrated legacy data folder from plugins/SkyBlockPlus to plugins/" + dataFolder.getName() + ".");
+            } else {
+                getLogger().warning("Could not automatically rename plugins/SkyBlockPlus to plugins/" + dataFolder.getName() + ". Please rename it manually to keep existing data.");
+            }
+        }
     }
 
     private void registerCommands() {

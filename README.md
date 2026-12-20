@@ -1,4 +1,5 @@
-# SkyBlock+ (v1.1)
+# SkySuite (v1.2)
+> 原名 / Formerly: **SkyBlock+ (SkyBlockPlus)** — 升级为 SkySuite，自动迁移旧版 `plugins/SkyBlockPlus/` 数据目录，完全兼容既有指令、权限与存档。
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Paper](https://img.shields.io/badge/Paper-26.3-brightgreen.svg)](https://papermc.io/)
@@ -44,8 +45,8 @@ An all-in-one SkyBlock plugin for **Paper 26.3 (Java 25)** combining SkyBlock Is
 
 | 指令 / Command | 别名 / Aliases | 说明 / Description | 默认权限 / Default |
 |---|---|---|---|
-| `/skyblock` | `is`, `island`, `sb`, `sbp` | 打开空岛面板与子命令 (`pvp`, `config`, `qq`, `buildlobby`, `buildpvp`, `crate` 等) | 普通功能全员可用 / 管理子命令 `op` |
-| `/menu` | `sbmenu`, `hub` | 打开 SkyBlock+ 主菜单、语言切换或配置重载 | 全员可用 / `reload` 需 `op` |
+| `/skyblock` | `is`, `island`, `sb`, `sbp`, `skysuite` | 打开空岛面板与子命令 (`pvp`, `config`, `qq`, `buildlobby`, `buildpvp`, `crate` 等) | 普通功能全员可用 / 管理子命令 `op` |
+| `/menu` | `sbmenu`, `hub` | 打开 SkySuite 主菜单、语言切换或配置重载 | 全员可用 / `reload` 需 `op` |
 | `/skytech` | `sf`, `tech`, `slimefun` | 打开 SkyTech 科技图鉴或给予物品 | 图鉴全员可用 / `give` 需 `op` |
 | `/visit [玩家\|岛名]` | `v` | 拜访开放访问的空岛 | 全员可用 (`true`) |
 | `/trade <玩家\|accept>` | `tr` | 与其他玩家发起或接受安全交易 | 全员可用 (`true`) |
@@ -60,9 +61,9 @@ An all-in-one SkyBlock plugin for **Paper 26.3 (Java 25)** combining SkyBlock Is
 ## 安装与构建 / Installation & Build
 
 ### 直接使用 / Server Installation
-1. 前往 [Releases](../../releases) 下载最新 `SkyBlockPlus-1.1.0-26.3.jar`。
+1. 前往 [Releases](https://github.com/Luo-Jacob/SkySuite/releases) 下载最新 `SkySuite-1.2.0-26.3.jar`。
 2. 放入 **Paper 26.3**（Java 25）服务端的 `plugins/` 目录。
-3. 启动服务端，按需编辑 `plugins/SkyBlockPlus/config.yml`（或使用游戏内 `/sb config` 实时调整）。
+3. 启动服务端，按需编辑 `plugins/SkySuite/config.yml`（或使用游戏内 `/sb config` 实时调整）。旧版 `plugins/SkyBlockPlus/` 会自动迁移。
 4. 首次启动会自动在主世界预设构建主城与 PvP 竞技场并同步出生点；如需自定义位置，可使用 `/sb buildlobby` 与 `/sb buildpvp` 重新生成。
 
 ### 源码构建 / Build from Source
@@ -73,7 +74,7 @@ $env:JAVA_HOME = "C:\Path\To\jdk-25"
 .\gradlew.bat clean test build --no-daemon
 ```
 
-编译产物位于 `build/libs/SkyBlockPlus-1.1.0-26.3.jar`。
+编译产物位于 `build/libs/SkySuite-1.2.0-26.3.jar`。
 
 ---
 

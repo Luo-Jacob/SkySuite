@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.skyblockplus"
-version = "1.1.0-26.3"
+version = "1.2.0-26.3"
 
 java {
     toolchain {
@@ -51,6 +51,6 @@ tasks.test {
 }
 
 tasks.jar {
-    archiveBaseName.set("SkyBlockPlus")
+    archiveBaseName.set("SkySuite")
     archiveVersion.set(project.version.toString())
 }

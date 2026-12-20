@@ -1,5 +1,5 @@
-# SkyBlock+ English Language File (en)
-prefix: "&b&lSkyBlock+ &8» &r"
+# SkySuite English Language File (en)
+prefix: "&b&lSkySuite &8» &r"
 lang-name: "English (en)"
 
 gui:
@@ -24,10 +24,10 @@ gui:
   click-to-sell: "&bRight-click to sell"
 
 hub:
-  title: "&8✦ SkyBlock+ Main Hub ✦"
-  menu-compass-name: "&b✦ SkyBlock+ Menu Compass &7(Right-Click)"
+  title: "&8✦ SkySuite Main Hub ✦"
+  menu-compass-name: "&b✦ SkySuite Menu Compass &7(Right-Click)"
   menu-compass-lore:
-    - "&7Right-click or press &eShift + F &7to open SkyBlock+ Hub"
+    - "&7Right-click or press &eShift + F &7to open SkySuite Hub"
     - "&8(Protected item — cannot be dropped)"
   island-card-title: "&a🏝 My Island"
   island-card-create-title: "&a🌱 Create Island"
@@ -643,12 +643,12 @@ messages:
   back-none: "&cNo previous location recorded."
   title-equipped: "&dEquipped title: {0}"
   title-cleared: "&eUnequipped title."
-  reload-done: "&aSkyBlock+ configs and bilingual files reloaded!"
+  reload-done: "&aSkySuite configs and bilingual files reloaded!"
   player-not-found: "&cTarget player not found or offline."
   invalid-number: "&cPlease enter a valid positive number."
   auth-please-register: "&eWelcome! Please register first: &a/register <password> <confirmPassword>"
   auth-please-login: "&ePlease log in: &a/login <password>"
-  auth-registered: "&a✔ Registered and logged in! Enjoy SkyBlock+."
+  auth-registered: "&a✔ Registered and logged in! Enjoy SkySuite."
   auth-logged-in: "&a✔ Logged in successfully! Welcome back."
   auth-already-logged-in: "&eYou are already logged in."
   auth-already-registered: "&cAccount already registered. Use &e/login <password>&c."
@@ -658,7 +658,7 @@ messages:
   auth-wrong-password: "&cIncorrect password, please try again!"
   auth-timeout-kick: "&cAuthentication timed out. Please reconnect."
   auth-freeze-hint: "&cPlease log in or register before doing anything!"
-  qq-kick-bind: "&b&l[SkyBlock+ Offline Security Verification]\n&fOffline players must bind QQ before joining!\n\n&71. Join QQ Group: &e{0}\n&72. Send in group: &a绑定 {1} &7(or just &a{1}&7)\n\n&7Code expires in: &f{2} minutes\n&7Reconnect after binding succeeds!"
+  qq-kick-bind: "&b&l[SkySuite Offline Security Verification]\n&fOffline players must bind QQ before joining!\n\n&71. Join QQ Group: &e{0}\n&72. Send in group: &a绑定 {1} &7(or just &a{1}&7)\n\n&7Code expires in: &f{2} minutes\n&7Reconnect after binding succeeds!"
   qq-admin-bound: "&aBound player &f{0} &ato QQ: &e{1}"
   qq-admin-unbound: "&eUnbound QQ from player &f{0}&e."
   qq-admin-info: "&bPlayer &f{0} &bQQ binding: &f{1}"
@@ -729,7 +729,7 @@ messages:
   enchant-incompatible: "&cYour held item is not compatible with this enchant!"
   enchant-max: "&eThis enchant is already at max level on your item!"
   auction-empty-hand: "&cHold the item you want to auction in your main hand first!"
-  welcome-title: "&b&l✦ Welcome to SkyBlock+ ✦"
+  welcome-title: "&b&l✦ Welcome to SkySuite ✦"
   welcome-subtitle: "&fRight-click &bMenu Compass &for press &eShift+F"
   welcome-chat-guide: "&b[Guide] &fRight-click your &eMenu Compass&f, press &eShift+F&f, or type &e/menu &fanytime to open the Hub!"
   void-rescued: "&eYou fell out of bounds and were safely teleported back to spawn!"
@@ -744,10 +744,10 @@ messages:
   backup-done: "&a💾 SQLite database backed up to: &fbackups/{0}"
   backup-failed: "&cDatabase backup failed: &f{0}"
   afk-warning: "&e⏳ [AFK Protection] You have been inactive for a while and will be kicked in &c{0}s &eunless you move or interact!"
-  afk-kick-reason: "&e&l[SkyBlock+ AFK Protection]\n&fKicked for being AFK too long. Simply rejoin anytime!"
+  afk-kick-reason: "&e&l[SkySuite AFK Protection]\n&fKicked for being AFK too long. Simply rejoin anytime!"
   randomblock-rare-roll: "&d🎲 [Lucky Roll] Rare block spawned: &6{0}&d!"
   nineselect-refreshed: "&b⊞ [9-Select-1] All remaining 8 blocks reshuffled!"
-  help-header: "&b&l=== SkyBlock+ Help ==="
+  help-header: "&b&l=== SkySuite Help ==="
   help-lines:
     - "&e/is &7- Open Main Hub Menu (or press Shift+F)"
     - "&e/is create &7- Pick a template and create your island"

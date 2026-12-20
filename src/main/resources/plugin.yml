@@ -1,23 +1,23 @@
-name: SkyBlockPlus
+name: SkySuite
 version: '${version}'
 main: com.skyblockplus.SkyBlockPlusPlugin
 api-version: '26.3'
-authors: [ SkyBlockPlus ]
+authors: [ SkySuite ]
 description: Unified SkyBlock, SkyTech, Login/QQ-Bind, Lobby/NPC, Crates, ResourceWorld, Economy & Bilingual GUI Plugin for Paper 26.3
 softdepend: [ Vault, Essentials, PlaceholderAPI ]
 load: POSTWORLD
 
 commands:
   skyblock:
-    description: Open SkyBlock+ main menu or run island commands
-    aliases: [ is, island, sb, sbp ]
+    description: Open SkySuite main menu or run island commands
+    aliases: [ is, island, sb, sbp, skysuite ]
     usage: /is [help]
   skytech:
     description: Open SkyTech guide or manage tech research
     aliases: [ sf, tech, slimefun ]
     usage: /skytech [guide|give]
   menu:
-    description: Open SkyBlock+ unified hub menu
+    description: Open SkySuite unified hub menu
     aliases: [ sbmenu, hub ]
     usage: /menu [lang|reload]
   login:
@@ -43,7 +43,7 @@ commands:
 
 permissions:
   skyblockplus.player:
-    description: Basic SkyBlock+ player access
+    description: Basic SkySuite player access
     default: true
   skyblockplus.fly:
     description: Allow flight on islands or via utility toggle
@@ -55,7 +55,7 @@ permissions:
     description: Allow portable workbench/enderchest/trash
     default: true
   skyblockplus.admin:
-    description: Full SkyBlock+ administration permissions
+    description: Full SkySuite administration permissions
     default: op
   skyblockplus.afk.bypass:
     description: Bypass AFK inactivity kick protection

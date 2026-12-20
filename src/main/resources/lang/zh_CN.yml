@@ -1,5 +1,5 @@
-# SkyBlock+ Simplified Chinese Language File (zh_CN)
-prefix: "&b&lSkyBlock+ &8» &r"
+# SkySuite Simplified Chinese Language File (zh_CN)
+prefix: "&b&lSkySuite &8» &r"
 lang-name: "简体中文 (zh_CN)"
 
 gui:
@@ -24,10 +24,10 @@ gui:
   click-to-sell: "&b右键出售"
 
 hub:
-  title: "&8✦ SkyBlock+ 综合主菜单 ✦"
+  title: "&8✦ SkySuite 综合主菜单 ✦"
   menu-compass-name: "&b✦ 空岛核心菜单指南针 &7(右键打开)"
   menu-compass-lore:
-    - "&7随时右键或按下 &eShift + F &7打开 SkyBlock+ 主菜单"
+    - "&7随时右键或按下 &eShift + F &7打开 SkySuite 主菜单"
     - "&8（此指南针受系统保护，无法丢弃）"
   island-card-title: "&a🏝 我的空岛"
   island-card-create-title: "&a🌱 创建空岛"
@@ -643,7 +643,7 @@ messages:
   back-none: "&c没有记录到上一个位置。"
   title-equipped: "&d已佩戴称号: {0}"
   title-cleared: "&e已卸下个人称号。"
-  reload-done: "&aSkyBlock+ 配置与双语文件重载完成！"
+  reload-done: "&aSkySuite 配置与双语文件重载完成！"
   player-not-found: "&c未找到目标玩家或该玩家不在线。"
   invalid-number: "&c请输入有效的正数金额或数值。"
   auth-please-register: "&e欢迎来到服务器！请先注册账号: &a/register <密码> <确认密码>"
@@ -658,7 +658,7 @@ messages:
   auth-wrong-password: "&c密码错误，请重试！"
   auth-timeout-kick: "&c登录或注册超时，请重新连接服务器。"
   auth-freeze-hint: "&c请先完成登录或注册再进行操作！"
-  qq-kick-bind: "&b&l[SkyBlock+ 离线账号安全验证]\n&f检测到你为离线模式首次进服，请先绑定 QQ！\n\n&71. 加入官方 QQ 群: &e{0}\n&72. 在群内发送: &a绑定 {1} &7(或直接发 &a{1}&7)\n\n&7验证码有效期: &f{2} 分钟\n&7绑定成功后重新连接服务器即可！"
+  qq-kick-bind: "&b&l[SkySuite 离线账号安全验证]\n&f检测到你为离线模式首次进服，请先绑定 QQ！\n\n&71. 加入官方 QQ 群: &e{0}\n&72. 在群内发送: &a绑定 {1} &7(或直接发 &a{1}&7)\n\n&7验证码有效期: &f{2} 分钟\n&7绑定成功后重新连接服务器即可！"
   qq-admin-bound: "&a已强制绑定玩家 &f{0} &a至 QQ: &e{1}"
   qq-admin-unbound: "&e已解除玩家 &f{0} &e的 QQ 绑定。"
   qq-admin-info: "&b玩家 &f{0} &b绑定状态: &f{1}"
@@ -729,7 +729,7 @@ messages:
   enchant-incompatible: "&c你手持的物品类型不兼容该附魔！"
   enchant-max: "&e该物品的此附魔已达最高等级！"
   auction-empty-hand: "&c请先将要拍卖的物品拿在主手中！"
-  welcome-title: "&b&l✦ 欢迎来到 SkyBlock+ ✦"
+  welcome-title: "&b&l✦ 欢迎来到 SkySuite ✦"
   welcome-subtitle: "&f右键手中 &b菜单指南针 &f或按 &eShift+F &f打开主菜单"
   welcome-chat-guide: "&b[新手引导] &f右键 &e空岛菜单指南针&f、按 &eShift+F &f或输入 &e/menu &f可随时打开主菜单，与主城 NPC 对话即可快速开荒！"
   void-rescued: "&e你掉出了高空平台，已自动安全传送回出生点！"
@@ -744,10 +744,10 @@ messages:
   backup-done: "&a💾 SQLite 数据库已安全备份至: &fbackups/{0}"
   backup-failed: "&c数据库备份失败: &f{0}"
   afk-warning: "&e⏳ [挂机防护] 你已长时间无操作，若继续挂机将在 &c{0} 秒 &e后被移出服务器！"
-  afk-kick-reason: "&e&l[SkyBlock+ 挂机防护]\n&f长时间挂机，重新加入即可"
+  afk-kick-reason: "&e&l[SkySuite 挂机防护]\n&f长时间挂机，重新加入即可"
   randomblock-rare-roll: "&d🎲 [随机欧皇] 刷出了稀有方块: &6{0}&d！"
   nineselect-refreshed: "&b⊞ [九选一] 其余 8 格已全部重新洗牌！"
-  help-header: "&b&l=== SkyBlock+ 帮助菜单 ==="
+  help-header: "&b&l=== SkySuite 帮助菜单 ==="
   help-lines:
     - "&e/is &7- 打开综合主菜单 (或按 Shift+F)"
     - "&e/is create &7- 选择模板创建空岛"

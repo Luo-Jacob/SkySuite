@@ -1,1 +1,1 @@
-rootProject.name = "SkyBlockPlus"
+rootProject.name = "SkySuite"

@@ -1,5 +1,5 @@
 # =====================================================================
-# SkyBlock+ Configuration (Paper 26.3 Edition)
+# SkySuite Configuration (Paper 26.3 Edition)
 # =====================================================================
 
 language:
@@ -140,7 +140,7 @@ chat:
 
 essentials-compat:
   # When EssentialsX is detected, avoid overriding its commands (/tpa, /home, /spawn, /pay, /fly, etc.)
-  # while still providing full functionality through SkyBlock+ GUIs and /sb aliases.
+  # while still providing full functionality through SkySuite GUIs and /sb aliases.
   auto-detect-essentials: true
   register-standalone-utility-commands: true
 
